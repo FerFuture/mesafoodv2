@@ -96,6 +96,9 @@ export default function WaiterApp({ onLogout }) {
   const [mesaWarning, setMesaWarning] = useState("");
   const [observacion, setObservacion] = useState("");
   const tableInputRef = useRef(null);
+  const orderProductsRef = useRef(null);
+  const tableDetailRef = useRef(null);
+  const scrollToProductsWhenOrderOpensRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [billNotice, setBillNotice] = useState("");
@@ -335,6 +338,35 @@ export default function WaiterApp({ onLogout }) {
     }
     return owners;
   }, [openOrdersByTable]);
+
+  useEffect(() => {
+    if (tab !== "mesas" || selectedMesa == null) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      tableDetailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab, selectedMesa]);
+
+  useEffect(() => {
+    if (tab !== "order" || !scrollToProductsWhenOrderOpensRef.current) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      orderProductsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollToProductsWhenOrderOpensRef.current = false;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab]);
+
+  function openOrderForTable(table) {
+    setTableNumber(String(table));
+    scrollToProductsWhenOrderOpensRef.current = true;
+    setTab("order");
+  }
+
+  function scrollToOrderProducts() {
+    window.requestAnimationFrame(() => {
+      orderProductsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
 
   function requestConfirm({
     title = "Confirmar acción",
@@ -889,6 +921,10 @@ export default function WaiterApp({ onLogout }) {
                 inputMode="numeric"
                 placeholder="Ej: 12"
                 value={tableNumber}
+                onBlur={() => {
+                  const mesa = Number(String(tableNumber || "").trim());
+                  if (Number.isInteger(mesa) && mesa >= 1) scrollToOrderProducts();
+                }}
                 onChange={(e) => {
                   setTableNumber(e.target.value);
                   setMesaWarning("");
@@ -924,7 +960,7 @@ export default function WaiterApp({ onLogout }) {
             </div>
 
             {menuItems.length > 0 ? (
-              <div className="rounded-xl border border-slate-700 bg-slate-900/60 p-4">
+              <div ref={orderProductsRef} className="scroll-mt-32 rounded-xl border border-slate-700 bg-slate-900/60 p-4">
                 <label className="block">
                   <span className="sr-only">Buscar productos</span>
                   <input
@@ -1060,15 +1096,12 @@ export default function WaiterApp({ onLogout }) {
               })}
             </div>
             {selectedMesa == null ? null : (openOrdersByTable.get(selectedMesa) || []).length === 0 ? (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-4 py-4">
+              <div ref={tableDetailRef} className="scroll-mt-32 rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-4 py-4">
                 <p className="text-sm text-emerald-100 lg:text-xl">Mesa {selectedMesa} disponible.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setTableNumber(String(selectedMesa));
-                      setTab("order");
-                    }}
+                    onClick={() => openOrderForTable(selectedMesa)}
                     className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 lg:px-6 lg:py-3 lg:text-base"
                   >
                     Tomar pedido
@@ -1085,7 +1118,7 @@ export default function WaiterApp({ onLogout }) {
                 const savingThisAccount = list.some((order) => savingOrderId === order.id);
                 const accountEditable = list.every((order) => !paymentIsApproved(order) && normalizeOrderStatus(order) !== "cancelled");
                 return (
-                  <article className="rounded-xl border border-amber-500/30 bg-slate-900/60 px-4 py-3">
+                  <article ref={tableDetailRef} className="scroll-mt-32 rounded-xl border border-amber-500/30 bg-slate-900/60 px-4 py-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <p className="font-semibold text-slate-100 lg:text-2xl">Cuenta · Mesa {selectedMesa}</p>
                       <p className="text-xs text-slate-500">
@@ -1144,10 +1177,7 @@ export default function WaiterApp({ onLogout }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setTableNumber(String(selectedMesa));
-                            setTab("order");
-                          }}
+                          onClick={() => openOrderForTable(selectedMesa)}
                           className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-800 lg:px-6 lg:py-3 lg:text-base"
                         >
                           Agregar a la cuenta
