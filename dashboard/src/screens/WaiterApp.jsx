@@ -246,8 +246,33 @@ export default function WaiterApp({ onLogout }) {
       setLoading(false);
     }
 
+    // Realtime ofrece la actualización inmediata; esta consulta periódica cubre
+    // cortes breves del WebSocket o dispositivos que suspenden la pestaña.
+    let refreshing = false;
+    async function refreshOrders() {
+      if (!active || refreshing) return;
+      refreshing = true;
+      const sinceIso = new Date(Date.now() - HISTORY_HOURS * 60 * 60 * 1000).toISOString();
+      const { data, error: queryError } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("restaurant_id", restaurantId)
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .limit(400);
+      if (active && !queryError) setOrders(data || []);
+      refreshing = false;
+    }
+
+    function refreshWhenVisible() {
+      if (document.visibilityState === "visible") refreshOrders();
+    }
+
     loadMenu();
     loadOrders();
+    const refreshTimer = window.setInterval(refreshWhenVisible, 3000);
+    window.addEventListener("focus", refreshOrders);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
 
     const channel = supabase
       .channel(`waiter-orders-${restaurantId}`)
@@ -272,6 +297,10 @@ export default function WaiterApp({ onLogout }) {
               if (!oldRow?.kitchen_ready_at && row.kitchen_ready_at) playNotification();
               return next;
             });
+            return;
+          }
+          if (payload.eventType === "DELETE") {
+            setOrders((prev) => prev.filter((o) => o.id !== payload.old.id));
           }
         }
       )
@@ -279,6 +308,9 @@ export default function WaiterApp({ onLogout }) {
 
     return () => {
       active = false;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener("focus", refreshOrders);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
       supabase.removeChannel(channel);
     };
   }, [restaurantId]);
