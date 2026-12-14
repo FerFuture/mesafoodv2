@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import Login from "./screens/Login";
 import AdminApp from "./screens/AdminApp";
 import DeliveryApp from "./screens/DeliveryApp";
@@ -168,9 +168,10 @@ function AppRoutes() {
 }
 
 export default function App() {
+  const Router = window.__TAURI__ ? HashRouter : BrowserRouter;
   return (
-    <BrowserRouter>
+    <Router>
       <AppRoutes />
-    </BrowserRouter>
+    </Router>
   );
 }

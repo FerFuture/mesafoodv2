@@ -7,6 +7,8 @@
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 5173",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
     "test": "vitest run"
   },
   "dependencies": {
@@ -22,6 +24,7 @@
     "react-router-dom": "^6.30.3"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.45",

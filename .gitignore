@@ -9,5 +9,8 @@ dashboard/.node-portable/
 .wwebjs_cache/
 dist/
 build/
+dashboard/src-tauri/target/
+dashboard/src-tauri/gen/
+/MesaFoodCocina-Setup.exe
 *.log
 .DS_Store

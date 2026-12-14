@@ -11,6 +11,14 @@ import {
 } from "./format";
 import { QZ_CERTIFICATE } from "./qzCertificate";
 
+function desktopBridge() {
+  return window.__TAURI__?.core || null;
+}
+
+export function isDesktopPrinterApp() {
+  return Boolean(desktopBridge());
+}
+
 let connectPromise = null;
 
 function trustKitchenQz() {
@@ -43,6 +51,7 @@ export function qzIsConnected() {
 }
 
 export async function connectKitchenPrinter() {
+  if (isDesktopPrinterApp()) return;
   trustKitchenQz();
   if (qzIsConnected()) return;
   if (!connectPromise) {
@@ -54,6 +63,16 @@ export async function connectKitchenPrinter() {
 }
 
 export async function listKitchenPrinters() {
+  const desktop = desktopBridge();
+  if (desktop) {
+    const printers = await desktop.invoke("list_printers");
+    return (Array.isArray(printers) ? printers : []).map((printer) => ({
+      name: String(printer?.name || "").trim(),
+      connection: String(printer?.connection || "").trim(),
+      driver: String(printer?.driver || "").trim(),
+      isDefault: Boolean(printer?.isDefault)
+    })).filter((printer) => printer.name);
+  }
   await connectKitchenPrinter();
   try {
     const raw = await qz.printers.details();
@@ -171,6 +190,14 @@ function escPosTicket(lines, cols) {
 
 async function sendEscPos(printer, hex, jobName) {
   return enqueuePrint(async () => {
+    const desktop = desktopBridge();
+    if (desktop) {
+      return desktop.invoke("print_raw", {
+        printer: String(printer || "").trim(),
+        dataHex: hex,
+        jobName
+      });
+    }
     const name = await exactPrinterName(printer);
     const config = qz.configs.create(name, { jobName });
     await qz.print(config, [

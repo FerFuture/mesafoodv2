@@ -19,12 +19,42 @@ import {
   playNotification,
   tableNumberLabel
 } from "../lib/format";
-import { listKitchenPrinters, printCustomerBill, printKitchenTicket } from "../lib/kitchenPrinter";
+import { isDesktopPrinterApp, listKitchenPrinters, printCustomerBill, printKitchenTicket } from "../lib/kitchenPrinter";
 
 const HISTORY_HOURS = 18;
 
 function printerStorageKey(restaurantId, field) {
   return `mesafood-kitchen-${field}:${restaurantId}`;
+}
+
+function normalizeCategoryText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("es-AR")
+    .trim();
+}
+
+function normalizeMenuItemName(value) {
+  return normalizeCategoryText(value).replace(/\s+/g, " ");
+}
+
+function readCachedMenuCategories(restaurantId) {
+  try {
+    const rows = JSON.parse(localStorage.getItem(printerStorageKey(restaurantId, "categories")) || "[]");
+    return new Map((Array.isArray(rows) ? rows : []).filter((row) => Array.isArray(row) && row.length >= 2));
+  } catch {
+    return new Map();
+  }
+}
+
+function orderItemCategory(item, menuCategories) {
+  if (item && typeof item === "object") {
+    const explicit = item.category ?? item.category_name ?? item.categoryName ?? item.categoria;
+    if (String(explicit || "").trim()) return normalizeCategoryText(explicit);
+  }
+  const name = typeof item === "string" ? item : item?.name || item?.title;
+  return menuCategories.get(normalizeMenuItemName(name)) || "";
 }
 
 const RECENT_TICKET_MS = 15 * 60 * 1000;
@@ -50,6 +80,18 @@ function matchListedPrinter(saved, printers) {
   return hit?.name || "";
 }
 
+function printerUsedByOtherRole(printer, otherName, printers) {
+  const other = printers.find((candidate) => candidate.name === otherName);
+  return printer.name === otherName || Boolean(printer.connection && printer.connection === other?.connection);
+}
+
+function rolesUseDifferentPrinters(kitchenName, billName, printers) {
+  if (!kitchenName || !billName || kitchenName === billName) return false;
+  const kitchen = printers.find((printer) => printer.name === kitchenName);
+  const bill = printers.find((printer) => printer.name === billName);
+  return !(kitchen?.connection && bill?.connection && kitchen.connection === bill.connection);
+}
+
 export default function KitchenApp({ onLogout }) {
   const [restaurantId, setRestaurantId] = useState("");
   const [restaurantName, setRestaurantName] = useState("");
@@ -57,10 +99,14 @@ export default function KitchenApp({ onLogout }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [printers, setPrinters] = useState([]);
+  const [menuCategories, setMenuCategories] = useState(() => new Map());
+  const [categoryLookupStatus, setCategoryLookupStatus] = useState("loading");
   const [printerName, setPrinterName] = useState("");
   const [billPrinterName, setBillPrinterName] = useState("");
   const [paperWidth, setPaperWidth] = useState("80");
-  const [printerStatus, setPrinterStatus] = useState("Conectando con QZ Tray…");
+  const [printerStatus, setPrinterStatus] = useState(() => isDesktopPrinterApp()
+    ? "Conectando con impresoras de Windows…"
+    : "Conectando con QZ Tray…");
   const [printingId, setPrintingId] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const printedIdsRef = useRef(new Set());
@@ -87,6 +133,7 @@ export default function KitchenApp({ onLogout }) {
       setRestaurantId(data.id);
       setRestaurantName(data.name || "");
       restaurantNameRef.current = data.name || "";
+      setMenuCategories(readCachedMenuCategories(data.id));
       const savedPrinter = localStorage.getItem(printerStorageKey(data.id, "printer")) || "";
       const savedBillPrinter = localStorage.getItem(printerStorageKey(data.id, "bill-printer")) || "";
       const savedWidth = localStorage.getItem(printerStorageKey(data.id, "width")) || "80";
@@ -107,37 +154,75 @@ export default function KitchenApp({ onLogout }) {
         const found = await listKitchenPrinters();
         if (cancelled) return;
         setPrinters(found);
-        setPrinterName((current) => {
-          const saved = current || printerNameRef.current;
-          const matched = matchListedPrinter(saved, found);
-          const next = matched || (!saved ? found[0]?.name || "" : current);
-          if (next) {
-            printerNameRef.current = next;
-            if (restaurantId) {
-              localStorage.setItem(printerStorageKey(restaurantId, "printer"), next);
-            }
-          }
-          return next;
-        });
-        setBillPrinterName((current) => {
-          const saved = current || billPrinterRef.current;
-          const matched = matchListedPrinter(saved, found);
-          if (!matched) return current;
-          billPrinterRef.current = matched;
-          if (restaurantId) {
-            localStorage.setItem(printerStorageKey(restaurantId, "bill-printer"), matched);
-          }
-          return matched;
-        });
-        setPrinterStatus(found.length ? "QZ Tray conectado" : "QZ Tray conectado, sin impresoras");
+        const savedKitchen = printerNameRef.current;
+        const savedBill = billPrinterRef.current;
+        const kitchenMatch = matchListedPrinter(savedKitchen, found);
+        const billMatch = matchListedPrinter(savedBill, found);
+        // A Windows queue name is local to this PC. If it is missing, require
+        // a deliberate assignment here instead of silently choosing printer 1.
+        const nextKitchen = kitchenMatch || "";
+        const nextBill = billMatch && billMatch !== nextKitchen ? billMatch : "";
+        setPrinterName(nextKitchen);
+        setBillPrinterName(nextBill);
+        printerNameRef.current = nextKitchen;
+        billPrinterRef.current = nextBill;
+        if (restaurantId) {
+          localStorage.setItem(printerStorageKey(restaurantId, "printer"), nextKitchen);
+          localStorage.setItem(printerStorageKey(restaurantId, "bill-printer"), nextBill);
+        }
+        setPrinterStatus(found.length
+          ? (rolesUseDifferentPrinters(nextKitchen, nextBill, found)
+            ? (isDesktopPrinterApp() ? "Impresoras de Windows configuradas" : "QZ Tray conectado")
+            : "Asigná una impresora distinta para Cocina y otra para Caja")
+          : (isDesktopPrinterApp() ? "Sin impresoras instaladas en Windows" : "QZ Tray conectado, sin impresoras"));
       } catch (connectError) {
         if (cancelled) return;
-        setPrinterStatus("QZ Tray no está abierto en esta computadora");
+        setPrinterStatus(isDesktopPrinterApp()
+          ? "No se pudo consultar las impresoras de Windows"
+          : "QZ Tray no está abierto en esta computadora");
         setError("");
         console.warn(connectError);
       }
     }
     connectPrinter();
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantId]);
+
+  useEffect(() => {
+    if (!restaurantId) return undefined;
+    let cancelled = false;
+    setCategoryLookupStatus("loading");
+    async function loadMenuCategories() {
+      const { data, error: categoryError } = await supabase
+        .from("menu_items")
+        .select("name, category")
+        .eq("restaurant_id", restaurantId);
+      if (cancelled) return;
+      if (categoryError) {
+        const cached = readCachedMenuCategories(restaurantId);
+        setMenuCategories(cached);
+        setCategoryLookupStatus(cached.size ? "cached" : "error");
+        if (!cached.size) {
+          setPrinterStatus("No se pudieron verificar las categorías; impresión pausada para evitar mandar bebidas a Cocina");
+        }
+        console.warn("No se pudieron cargar las categorías del menú", categoryError);
+        return;
+      }
+      const entries = (data || [])
+        .map((item) => [normalizeMenuItemName(item?.name), normalizeCategoryText(item?.category)])
+        .filter(([name]) => name);
+      const next = new Map(entries);
+      setMenuCategories(next);
+      setCategoryLookupStatus("ready");
+      try {
+        localStorage.setItem(printerStorageKey(restaurantId, "categories"), JSON.stringify(entries));
+      } catch {
+        // La clasificación obtenida sigue sirviendo para esta sesión si el almacenamiento local está lleno.
+      }
+    }
+    loadMenuCategories();
     return () => {
       cancelled = true;
     };
@@ -221,8 +306,25 @@ export default function KitchenApp({ onLogout }) {
 
   async function sendTicket(order) {
     if (!order?.id || printedIdsRef.current.has(order.id)) return;
-    if (!printerNameRef.current) {
-      setPrinterStatus("Elegí la impresora para que salgan los tickets");
+    const rawItems = Array.isArray(order.items) ? order.items : [];
+    const unresolvedItems = rawItems.filter((item) => !orderItemCategory(item, menuCategories));
+    if (categoryLookupStatus === "loading") {
+      setPrinterStatus("Verificando categorías del menú antes de imprimir…");
+      return;
+    }
+    if (categoryLookupStatus === "error" && unresolvedItems.length) {
+      setPrinterStatus("No se imprimió: no se pudo verificar si el pedido contiene bebidas");
+      return;
+    }
+    const kitchenItems = rawItems.filter((item) => orderItemCategory(item, menuCategories) !== "bebidas");
+    if (rawItems.length > 0 && kitchenItems.length === 0) {
+      printedIdsRef.current.add(order.id);
+      if (restaurantId) rememberPrintedId(restaurantId, order.id);
+      setPrinterStatus("Pedido solo con bebidas: omitido en la comanda de Cocina");
+      return;
+    }
+    if (!rolesUseDifferentPrinters(printerNameRef.current, billPrinterRef.current, printers)) {
+      setPrinterStatus("Configurá dos impresoras distintas: una para Cocina y otra para Caja");
       return;
     }
     printedIdsRef.current.add(order.id);
@@ -232,7 +334,7 @@ export default function KitchenApp({ onLogout }) {
         printer: printerNameRef.current,
         widthMm: paperWidthRef.current,
         restaurantName: restaurantNameRef.current,
-        order
+        order: { ...order, items: kitchenItems }
       });
       if (restaurantId) rememberPrintedId(restaurantId, order.id);
       setPrinterStatus(`Comanda enviada a ${used}`);
@@ -277,7 +379,10 @@ export default function KitchenApp({ onLogout }) {
     [orders, now]
   );
   const samePortWarning = useMemo(() => {
-    if (!printerName || !billPrinterName || printerName === billPrinterName) return "";
+    if (!printerName || !billPrinterName) return "";
+    if (!rolesUseDifferentPrinters(printerName, billPrinterName, printers)) {
+      return "Cocina y Caja no pueden usar la misma impresora. Elegí una cola distinta para cada función.";
+    }
     const comanda = printers.find((printer) => printer.name === printerName);
     const cuenta = printers.find((printer) => printer.name === billPrinterName);
     const portA = comanda?.connection || "";
@@ -356,7 +461,7 @@ export default function KitchenApp({ onLogout }) {
   }, [restaurantId, billPrinterName]);
 
   useEffect(() => {
-    if (loading || !restaurantId || !printerName) return;
+    if (loading || categoryLookupStatus === "loading" || !restaurantId || !rolesUseDifferentPrinters(printerName, billPrinterName, printers)) return;
     const alreadyPrinted = readPrintedIds(restaurantId);
     for (const order of queue) {
       if (printedIdsRef.current.has(order.id) || alreadyPrinted.has(order.id)) continue;
@@ -373,7 +478,7 @@ export default function KitchenApp({ onLogout }) {
       void sendTicket(order);
     }
     listeningRef.current = true;
-  }, [queue, loading, restaurantId, printerName]);
+  }, [queue, loading, restaurantId, printerName, billPrinterName, printers, categoryLookupStatus]);
 
   return (
     <div className="dark min-h-screen bg-slate-950 text-slate-100">
@@ -393,6 +498,9 @@ export default function KitchenApp({ onLogout }) {
                   const next = event.target.value;
                   setPrinterName(next);
                   printerNameRef.current = next;
+                  setPrinterStatus(next && billPrinterRef.current
+                    ? "Impresoras de Windows configuradas"
+                    : "Elegí también una impresora para Caja");
                   if (restaurantId) {
                     localStorage.setItem(printerStorageKey(restaurantId, "printer"), next);
                   }
@@ -401,7 +509,7 @@ export default function KitchenApp({ onLogout }) {
               >
                 <option value="">Elegir</option>
                 {printers.map((printer) => (
-                  <option key={printer.name} value={printer.name}>
+                  <option key={printer.name} value={printer.name} disabled={printerUsedByOtherRole(printer, billPrinterName, printers)}>
                     {printer.connection ? `${printer.name} · ${printer.connection}` : printer.name}
                   </option>
                 ))}
@@ -415,6 +523,9 @@ export default function KitchenApp({ onLogout }) {
                   const next = event.target.value;
                   setBillPrinterName(next);
                   billPrinterRef.current = next;
+                  setPrinterStatus(next && printerNameRef.current
+                    ? "Impresoras de Windows configuradas"
+                    : "Elegí también una impresora para Cocina");
                   if (restaurantId) {
                     localStorage.setItem(printerStorageKey(restaurantId, "bill-printer"), next);
                   }
@@ -423,7 +534,7 @@ export default function KitchenApp({ onLogout }) {
               >
                 <option value="">Elegir</option>
                 {printers.map((printer) => (
-                  <option key={`bill-${printer.name}`} value={printer.name}>
+                  <option key={`bill-${printer.name}`} value={printer.name} disabled={printerUsedByOtherRole(printer, printerName, printers)}>
                     {printer.connection ? `${printer.name} · ${printer.connection}` : printer.name}
                   </option>
                 ))}
@@ -447,8 +558,14 @@ export default function KitchenApp({ onLogout }) {
                 <option value="58">58 mm</option>
               </select>
             </label>
+            {isDesktopPrinterApp() && (
+              <p className="basis-full text-xs text-slate-400">
+                La categoría Bebidas no se imprime en Cocina. En otra PC, instalá los controladores y asigná aquí una impresora para Cocina y otra para Caja; los puertos USB pueden cambiar entre equipos.
+              </p>
+            )}
             <button
               type="button"
+              disabled={!rolesUseDifferentPrinters(printerName, billPrinterName, printers)}
               onClick={() => {
                 void sendTicket({
                   id: `prueba-${Date.now()}`,
@@ -458,12 +575,13 @@ export default function KitchenApp({ onLogout }) {
                   observacion: "Si leés esto, la comanda imprime."
                 });
               }}
-              className="rounded-lg border border-emerald-500/40 px-3 py-1.5 text-sm text-emerald-200 hover:bg-emerald-500/10"
+              className="rounded-lg border border-emerald-500/40 px-3 py-1.5 text-sm text-emerald-200 hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Probar comanda
             </button>
             <button
               type="button"
+              disabled={!rolesUseDifferentPrinters(printerName, billPrinterName, printers)}
               onClick={() => {
                 if (!billPrinterRef.current) {
                   setPrinterStatus("Elegí la impresora de cuentas");
@@ -486,7 +604,7 @@ export default function KitchenApp({ onLogout }) {
                     setError(`No se pudo imprimir la cuenta: ${printError?.message || printError}`);
                   });
               }}
-              className="rounded-lg border border-sky-500/40 px-3 py-1.5 text-sm text-sky-200 hover:bg-sky-500/10"
+              className="rounded-lg border border-sky-500/40 px-3 py-1.5 text-sm text-sky-200 hover:bg-sky-500/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Probar cuenta
             </button>
