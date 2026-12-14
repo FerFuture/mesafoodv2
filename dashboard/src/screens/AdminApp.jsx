@@ -434,7 +434,8 @@ export default function AdminApp({ onLogout }) {
     name: "",
     description: "",
     category: "",
-    price: ""
+    price: "",
+    stock: ""
   });
   const [restaurantConfig, setRestaurantConfig] = useState({
     name: "",
@@ -1999,19 +2000,29 @@ export default function AdminApp({ onLogout }) {
       name: item.name || "",
       description: item.description || "",
       category: normalizeMenuCategoryInput(item.category || ""),
-      price: item.price != null ? String(item.price) : ""
+      price: item.price != null ? String(item.price) : "",
+      stock: readMenuStock(item) == null ? "" : String(readMenuStock(item))
     });
   }
 
   function cancelEditMenuItem() {
     setEditingItemId(null);
-    setEditDraft({ name: "", description: "", category: "", price: "" });
+    setEditDraft({ name: "", description: "", category: "", price: "", stock: "" });
   }
 
   async function saveEditedMenuItem(event) {
     event.preventDefault();
     if (!editingItemId) return;
     const price = Number(String(editDraft.price).replace(",", "."));
+    const stockRaw = String(editDraft.stock || "").trim();
+    let stock = null;
+    if (stockRaw) {
+      stock = Math.floor(Number(stockRaw));
+      if (!Number.isFinite(stock) || stock < 0) {
+        setError("El stock tiene que ser un número entero mayor o igual a cero, o vacío si no querés controlarlo.");
+        return;
+      }
+    }
     if (!editDraft.name.trim()) {
       setError("El nombre del producto es obligatorio.");
       return;
@@ -2020,11 +2031,14 @@ export default function AdminApp({ onLogout }) {
       setError("El precio debe ser un numero valido.");
       return;
     }
+    const currentItem = menuItems.find((item) => item.id === editingItemId);
     const ok = await updateMenuItem(editingItemId, {
       name: editDraft.name.trim(),
       description: editDraft.description.trim() || null,
       category: normalizeMenuCategoryForStorage(editDraft.category),
-      price
+      price,
+      tags: writeMenuStockTags(currentItem?.tags, stock),
+      available: stock == null ? currentItem?.available !== false : stock > 0
     });
     if (ok) cancelEditMenuItem();
   }
@@ -2089,6 +2103,18 @@ export default function AdminApp({ onLogout }) {
   }
 
   async function deleteMenuItem(itemId) {
+    if (savingItemId === itemId) return;
+    const item = menuItems.find((entry) => entry.id === itemId);
+    if (!item) return;
+    const ok = await requestConfirm({
+      title: "Eliminar producto",
+      message: `¿Seguro que querés eliminar “${item.name}” del menú? Esta acción no se puede deshacer.`,
+      confirmLabel: "Sí, eliminar",
+      cancelLabel: "Cancelar",
+      tone: "danger"
+    });
+    if (!ok) return;
+    setError("");
     setSavingItemId(itemId);
     const { error: deleteError } = await supabase.from("menu_items").delete().eq("id", itemId);
     if (deleteError) {
@@ -2099,26 +2125,6 @@ export default function AdminApp({ onLogout }) {
 
     setMenuItems((prev) => prev.filter((item) => item.id !== itemId));
     setSavingItemId(null);
-  }
-
-  async function saveItemStock(item, raw) {
-    const trimmed = String(raw || "").trim();
-    const current = readMenuStock(item);
-    if (!trimmed) {
-      if (current == null) return;
-      await updateMenuItem(item.id, { tags: writeMenuStockTags(item.tags, null) });
-      return;
-    }
-    const qty = Math.floor(Number(trimmed));
-    if (!Number.isFinite(qty) || qty < 0) {
-      setError("El stock tiene que ser un número entero, o vacío si no querés controlarlo.");
-      return;
-    }
-    if (current === qty) return;
-    await updateMenuItem(item.id, {
-      tags: writeMenuStockTags(item.tags, qty),
-      available: qty > 0
-    });
   }
 
   async function saveItemImage(item, file) {
@@ -2182,7 +2188,7 @@ export default function AdminApp({ onLogout }) {
   return (
     <div className="dark min-h-screen bg-slate-950 text-slate-100">
       <div className="mx-auto max-w-7xl p-6">
-        <header className="mb-6 flex items-center justify-between">
+        <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold">RestoBot · Panel</h1>
             <p className="text-sm text-slate-400">
@@ -2194,7 +2200,7 @@ export default function AdminApp({ onLogout }) {
               <p className="mt-1 text-xs text-slate-500">Restaurante activo: {restaurantName}</p>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
             <div className="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300 sm:block">
               Realtime activo
             </div>
@@ -2217,11 +2223,11 @@ export default function AdminApp({ onLogout }) {
           </div>
         </header>
 
-        <div className="mb-5 flex flex-wrap gap-3">
+        <div className="mb-5 flex gap-2 overflow-x-auto whitespace-nowrap pb-2 sm:flex-wrap sm:gap-3">
           <button
             type="button"
             onClick={() => setActiveTab("orders")}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+            className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
               activeTab === "orders"
                 ? "bg-emerald-500 text-slate-950"
                 : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2232,7 +2238,7 @@ export default function AdminApp({ onLogout }) {
           <button
             type="button"
             onClick={() => setActiveTab("menu")}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+            className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
               activeTab === "menu"
                 ? "bg-emerald-500 text-slate-950"
                 : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2244,7 +2250,7 @@ export default function AdminApp({ onLogout }) {
             <button
               type="button"
               onClick={() => setActiveTab("mesaqr")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 activeTab === "mesaqr"
                   ? "bg-emerald-500 text-slate-950"
                   : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2257,7 +2263,7 @@ export default function AdminApp({ onLogout }) {
             <button
               type="button"
               onClick={() => setActiveTab("stock")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 activeTab === "stock"
                   ? "bg-emerald-500 text-slate-950"
                   : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2270,7 +2276,7 @@ export default function AdminApp({ onLogout }) {
             <button
               type="button"
               onClick={() => setActiveTab("stats")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 activeTab === "stats"
                   ? "bg-emerald-500 text-slate-950"
                   : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2283,7 +2289,7 @@ export default function AdminApp({ onLogout }) {
             <button
               type="button"
               onClick={() => setActiveTab("users")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 activeTab === "users"
                   ? "bg-emerald-500 text-slate-950"
                   : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2296,7 +2302,7 @@ export default function AdminApp({ onLogout }) {
             <button
               type="button"
               onClick={() => setActiveTab("settings")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 activeTab === "settings"
                   ? "bg-emerald-500 text-slate-950"
                   : "border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -2309,7 +2315,7 @@ export default function AdminApp({ onLogout }) {
             <button
               type="button"
               onClick={() => setActiveTab("maestro")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 activeTab === "maestro"
                   ? "bg-violet-500 text-slate-950"
                   : "border border-violet-700/60 bg-violet-950/50 text-violet-100 hover:bg-violet-900/60"
@@ -3297,15 +3303,18 @@ export default function AdminApp({ onLogout }) {
               menuItemsFiltered.map((item) => (
                 <article
                   key={item.id}
-                  className="rounded-xl border border-slate-700 bg-slate-900 p-5"
+                  className="rounded-xl border border-slate-700 bg-slate-900 p-3 sm:p-5"
                 >
-                  <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-start md:justify-between">
+                  <div className="flex flex-col gap-3 sm:gap-4 md:flex-row md:flex-wrap md:items-start md:justify-between">
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-semibold text-slate-100">{item.name}</h3>
+                      <h3 className="break-words font-semibold text-slate-100">{item.name}</h3>
                       <p className="text-sm text-slate-400">
                         {normalizeMenuCategoryForStorage(item.category) || "Sin categoria"}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">{item.description || "Sin descripcion"}</p>
+                      <p className="mt-2 text-sm font-semibold text-emerald-200">
+                        Precio: {currency(item.price)}
+                      </p>
                       <p className="mt-1 text-xs text-amber-200/80">
                         {readMenuStock(item) == null
                           ? "Sin control de stock"
@@ -3344,36 +3353,15 @@ export default function AdminApp({ onLogout }) {
                         La foto solo la ve el cliente que abre el QR.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                       <button
                         type="button"
                         disabled={savingItemId === item.id}
                         onClick={() => openEditMenuItem(item)}
-                        className="h-10 rounded-lg border border-sky-500/50 bg-sky-500/15 px-3 text-sm font-semibold text-sky-200 hover:bg-sky-500/25"
+                        className="col-span-2 h-10 rounded-lg border border-sky-500/50 bg-sky-500/15 px-3 text-sm font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50 sm:col-span-1"
                       >
                         Editar producto
                       </button>
-                      <input
-                        type="number"
-                        title="Cambio rapido de precio"
-                        className="h-10 w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm"
-                        defaultValue={item.price || 0}
-                        onBlur={(event) =>
-                          updateMenuItem(item.id, {
-                            price: Number(event.target.value || 0)
-                          })
-                        }
-                      />
-                      <input
-                        key={`${item.id}-${readMenuStock(item) ?? "libre"}`}
-                        type="number"
-                        min="0"
-                        title="Cantidad en stock. Vacío = sin límite."
-                        placeholder="Stock"
-                        defaultValue={readMenuStock(item) ?? ""}
-                        className="h-10 w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm"
-                        onBlur={(event) => saveItemStock(item, event.target.value)}
-                      />
                       <button
                         type="button"
                         disabled={savingItemId === item.id}
@@ -3384,7 +3372,7 @@ export default function AdminApp({ onLogout }) {
                           }
                           updateMenuItem(item.id, { available: !item.available });
                         }}
-                        className={`h-10 rounded-lg px-3 text-sm font-semibold transition ${
+                        className={`h-10 rounded-lg px-2 text-xs font-semibold transition sm:px-3 sm:text-sm ${
                           item.available
                             ? "bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30"
                             : "bg-rose-600/20 text-rose-300 hover:bg-rose-600/30"
@@ -3396,7 +3384,7 @@ export default function AdminApp({ onLogout }) {
                         type="button"
                         disabled={savingItemId === item.id}
                         onClick={() => deleteMenuItem(item.id)}
-                        className="h-10 rounded-lg bg-rose-600/20 px-3 text-sm font-semibold text-rose-300 hover:bg-rose-600/30"
+                        className="h-10 rounded-lg bg-rose-600/20 px-2 text-xs font-semibold text-rose-300 hover:bg-rose-600/30 disabled:opacity-50 sm:px-3 sm:text-sm"
                       >
                         Eliminar
                       </button>
@@ -3438,6 +3426,19 @@ export default function AdminApp({ onLogout }) {
                         className="h-10 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm"
                         required
                       />
+                      <label className="space-y-1 text-sm">
+                        <span className="block text-xs text-slate-400">Stock (vacío = sin límite)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          inputMode="numeric"
+                          value={editDraft.stock}
+                          onChange={(event) => setEditDraft((prev) => ({ ...prev, stock: event.target.value }))}
+                          placeholder="Sin límite"
+                          className="h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm"
+                        />
+                      </label>
                       <input
                         value={editDraft.description}
                         onChange={(event) =>
