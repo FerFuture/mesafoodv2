@@ -1,33 +1,48 @@
 .carta {
-  --bg: #0b0f1a;
-  --surface: #121826;
-  --surface-2: #1a2233;
-  --text: #f5f5f5;
-  --muted: #9ca3af;
-  --accent: #d4a24c;
-  --accent-ink: #1a1408;
-  --shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --bg: #f5efe3;
+  --surface: #fffaf1;
+  --surface-2: #eee3d0;
+  --text: #202c24;
+  --muted: #6c756b;
+  --accent: #a83d2b;
+  --accent-ink: #fff8eb;
+  --green: #285a43;
+  --shadow: 0 12px 32px rgba(61, 43, 24, 0.09);
   --header: 0px;
   --offset: 7.5rem;
   min-height: 100dvh;
   overflow-x: clip;
   background: var(--bg);
   color: var(--text);
-  font-family: Inter, system-ui, sans-serif;
-  color-scheme: dark;
+  font-family: "DM Sans", Inter, system-ui, sans-serif;
+  color-scheme: light;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
 .carta[data-theme="light"] {
-  --bg: #f6f1e8;
-  --surface: #fffcf7;
-  --surface-2: #efe6d6;
-  --text: #1c140c;
-  --muted: #5c5348;
-  --accent: #8a5a12;
-  --accent-ink: #fff8ec;
-  --shadow: 0 10px 24px rgba(70, 48, 16, 0.08);
+  --bg: #f5efe3;
+  --surface: #fffaf1;
+  --surface-2: #eee3d0;
+  --text: #202c24;
+  --muted: #6c756b;
+  --accent: #a83d2b;
+  --accent-ink: #fff8eb;
+  --green: #285a43;
+  --shadow: 0 12px 32px rgba(61, 43, 24, 0.09);
   color-scheme: light;
+}
+
+.carta[data-theme="dark"] {
+  --bg: #121a17;
+  --surface: #1b2721;
+  --surface-2: #26362d;
+  --text: #f6efe2;
+  --muted: #b1b7a9;
+  --accent: #e1ad59;
+  --accent-ink: #20180d;
+  --green: #84a98b;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  color-scheme: dark;
 }
 
 .carta-serif {
@@ -40,8 +55,14 @@
 }
 
 .carta-header {
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent) !important;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 5%, transparent);
 }
+
+.carta-brandmark { background: var(--accent); box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent-ink) 22%, transparent); }
+.carta-control { border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); background: var(--surface); transition: transform 160ms ease, background 160ms ease; }
+.carta-control:hover { transform: translateY(-1px); background: var(--surface-2); }
 
 .carta-orderbar {
   border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
@@ -51,7 +72,65 @@
   position: sticky;
   top: var(--header);
   z-index: 30;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(14px);
 }
+
+.carta-chip { border: 1px solid color-mix(in srgb, var(--text) 8%, transparent); background: var(--surface); color: var(--muted); }
+.carta .carta-chip[aria-current="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 24%, transparent); }
+
+.carta-hero {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 82% 10%, rgba(203, 158, 83, 0.2), transparent 32%),
+    linear-gradient(115deg, #1e4938 0%, #285a43 54%, #183a2e 100%);
+  color: #fff8eb;
+}
+
+.carta-hero::before,
+.carta-hero::after {
+  position: absolute;
+  border: 1px solid rgba(246, 223, 174, 0.14);
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+}
+
+.carta-hero::before { width: 22rem; height: 22rem; right: -8rem; top: -11rem; }
+.carta-hero::after { width: 15rem; height: 15rem; right: -4.5rem; top: -7.5rem; }
+
+.carta-hero-inner {
+  position: relative;
+  width: min(100% - 2rem, 1100px);
+  min-height: 224px;
+  margin-inline: auto;
+  padding: 2rem 0 1.65rem;
+}
+
+.carta-kicker,
+.carta-flag { display: inline-flex; align-items: center; }
+.carta-kicker { gap: 0.65rem; color: #ead9b7; font-size: 0.67rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.carta-flag { height: 0.72rem; gap: 2px; overflow: hidden; border-radius: 3px; }
+.carta-flag i { display: block; width: 0.29rem; height: 0.72rem; }
+.carta-flag i:nth-child(1) { background: #c54638; }
+.carta-flag i:nth-child(2) { background: #edc663; }
+.carta-flag i:nth-child(3) { background: #6ba276; }
+.carta-hero-title { position: relative; z-index: 1; max-width: 650px; margin: 1rem 0 0; font-family: "Playfair Display", Georgia, serif; font-size: clamp(2.2rem, 7vw, 4.35rem); font-weight: 600; line-height: 1.04; letter-spacing: -0.045em; }
+.carta-hero-title em { color: #e7bd71; font-weight: 500; }
+.carta-hero-copy { margin-top: 0.75rem; color: rgba(255, 248, 235, 0.76); font-size: 0.95rem; }
+.carta-hero-rule { display: flex; gap: 0.25rem; margin-top: 1.25rem; }
+.carta-hero-rule span { height: 3px; border-radius: 999px; }
+.carta-hero-rule span:nth-child(1) { width: 2.4rem; background: #c94b3a; }
+.carta-hero-rule span:nth-child(2) { width: 1.3rem; background: #edc663; }
+.carta-hero-rule span:nth-child(3) { width: 1.3rem; background: #6ba276; }
+
+.carta-section-kicker { margin-bottom: 0.18rem; color: var(--green); font-size: 0.63rem; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; }
+.carta-section-rule { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 50%, transparent), transparent); }
+.carta-search { border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 4%, transparent); }
+.carta-search:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.carta-content { padding-bottom: 1.5rem; }
 
 .carta-section {
   scroll-margin-top: var(--offset);
@@ -91,6 +170,23 @@
 
 .carta-card {
   animation: carta-in 220ms ease both;
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  background: linear-gradient(145deg, var(--surface), color-mix(in srgb, var(--surface) 90%, var(--surface-2)));
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.carta-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 28%, transparent); box-shadow: 0 16px 34px color-mix(in srgb, var(--text) 10%, transparent); }
+.carta-card-price { font-size: 1.07rem; font-weight: 700; letter-spacing: -0.02em; }
+.carta-dish-title { letter-spacing: -0.018em; }
+.carta-card::before { position: absolute; top: 0; left: 1rem; width: 2rem; height: 3px; border-radius: 0 0 999px 999px; background: linear-gradient(90deg, #b74631 0 33%, #dfb650 33% 66%, #4f8661 66%); content: ""; opacity: 0.8; }
+.carta-footer { border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
+
+@media (max-width: 640px) {
+  .carta-hero-inner { min-height: 210px; padding-top: 1.55rem; }
+  .carta-kicker { max-width: calc(100% - 3.5rem); font-size: 0.56rem; letter-spacing: 0.12em; }
+  .carta-hero-title { max-width: 90%; margin-top: 1.2rem; font-size: clamp(2.15rem, 10vw, 3.15rem); }
+  .carta-hero-copy { max-width: 76%; font-size: 0.85rem; }
+  .carta-content { padding-top: 1rem; }
 }
 
 @keyframes carta-sheet-in {

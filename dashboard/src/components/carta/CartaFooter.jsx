@@ -3,7 +3,7 @@ export default function CartaFooter({ name, address, openingHours, whatsapp, cop
   if (!name && !address && !openingHours && !href) return null;
 
   return (
-    <footer className="mx-auto w-full max-w-[1100px] px-4 pb-8 pt-10 text-sm text-[var(--muted)]">
+    <footer className="carta-footer mx-auto mt-8 w-full max-w-[1100px] px-4 pb-10 pt-8 text-sm text-[var(--muted)]">
       <p className="carta-serif text-xl text-[var(--text)]">{name}</p>
       {openingHours ? (
         <p className="mt-3">

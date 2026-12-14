@@ -133,7 +133,7 @@ export default function MesaClientApp() {
   const [dietFilter, setDietFilter] = useState("");
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem("carta_theme_v1") === "light" ? "light" : "dark";
+      return localStorage.getItem("carta_theme_v1") === "dark" ? "dark" : "light";
     } catch {
       return "dark";
     }
@@ -683,6 +683,17 @@ export default function MesaClientApp() {
         onToggleTheme={toggleTheme}
         onToggleLang={toggleLang}
       />
+      <section className="carta-hero" aria-label="Cocina boliviana">
+        <div className="carta-hero-inner">
+          <div className="carta-kicker">
+            <span className="carta-flag" aria-hidden="true"><i /><i /><i /></span>
+            <span>Cocina boliviana · tradición que se comparte</span>
+          </div>
+          <h2 className="carta-hero-title">El sabor de <em>nuestra tierra.</em></h2>
+          <p className="carta-hero-copy">Platos con historia, preparados para disfrutar sin apuro.</p>
+          <div className="carta-hero-rule" aria-hidden="true"><span /><span /><span /></div>
+        </div>
+      </section>
       <CategoryNav
         navRef={navRef}
         categories={categories}
@@ -691,7 +702,7 @@ export default function MesaClientApp() {
         copy={copy}
       />
       <main className={viewOnly ? "" : "pb-28"}>
-        <div className="mx-auto w-full max-w-[1100px] space-y-4 px-4 pt-4">
+        <div className="carta-content mx-auto w-full max-w-[1100px] space-y-4 px-4 pt-5">
           {!viewOnly && !qrOpen && !accountClosed ? (
             <div className="rounded-2xl bg-amber-500/15 px-3 py-3 text-sm text-[var(--text)]" role="status">
               Esta mesa no está habilitada. Pedile al mozo que la habilite y después volvé a enviar el pedido.
@@ -723,7 +734,7 @@ export default function MesaClientApp() {
                   onChange={(e) => setMenuSearchQuery(e.target.value)}
                   placeholder={copy.search}
                   autoComplete="off"
-                  className="h-11 w-full rounded-full bg-[var(--surface)] px-4 text-sm text-[var(--text)] outline-none placeholder:text-[var(--muted)]"
+                  className="carta-search h-12 w-full rounded-full bg-[var(--surface)] px-4 text-sm text-[var(--text)] outline-none placeholder:text-[var(--muted)]"
                 />
               </label>
               {dietOptions.length ? (
@@ -762,10 +773,13 @@ export default function MesaClientApp() {
           ) : null}
 
           {groupedMenu.map(([category, items]) => (
-            <section key={category} id={categoryDomId(category)} className="carta-section space-y-3 pt-4">
-              <div className="flex items-center gap-3">
-                <h2 className="carta-serif text-2xl font-semibold">{displayDishName(category)}</h2>
-                <span className="h-px flex-1 bg-gradient-to-r from-[var(--accent)]/70 to-transparent" aria-hidden="true" />
+            <section key={category} id={categoryDomId(category)} className="carta-section space-y-3 pt-5">
+              <div className="carta-section-heading flex items-end gap-3">
+                <div>
+                  <p className="carta-section-kicker">De nuestra cocina</p>
+                  <h2 className="carta-serif text-2xl font-semibold">{displayDishName(category)}</h2>
+                </div>
+                <span className="carta-section-rule mb-2 h-px flex-1" aria-hidden="true" />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map((item, index) => {

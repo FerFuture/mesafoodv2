@@ -29,7 +29,7 @@ export default function DishCard({ item, qty, viewOnly, canAdd, disabled, onOpen
 
   return (
     <article
-      className="carta-card relative overflow-hidden rounded-2xl bg-[var(--surface)] shadow-[var(--shadow)]"
+      className="carta-card relative overflow-hidden rounded-2xl shadow-[var(--shadow)]"
       style={{ animationDelay: `${(index % 8) * 30}ms` }}
     >
       <button
@@ -40,11 +40,11 @@ export default function DishCard({ item, qty, viewOnly, canAdd, disabled, onOpen
         } ${viewOnly ? "" : "pb-[4.25rem] lg:pb-16"}`}
       >
         <div className={`min-w-0 flex-1 ${showImage ? "lg:order-2 lg:px-4 lg:pb-2 lg:pt-3" : ""}`}>
-          <h3 className="carta-serif text-[1.08rem] font-semibold leading-snug text-[var(--text)]">{name}</h3>
+          <h3 className="carta-serif carta-dish-title text-[1.08rem] font-semibold leading-snug text-[var(--text)]">{name}</h3>
           {item.description ? (
             <p className="mt-1 line-clamp-2 text-sm leading-5 text-[var(--muted)]">{item.description}</p>
           ) : null}
-          <p className="mt-2 text-base font-semibold tabular-nums text-[var(--accent)]">{formatMenuPrice(item.price)}</p>
+          <p className="carta-card-price mt-2 tabular-nums text-[var(--accent)]">{formatMenuPrice(item.price)}</p>
           {marks.length ? (
             <ul className="mt-2 flex flex-wrap gap-1">
               {marks.map((id) => (

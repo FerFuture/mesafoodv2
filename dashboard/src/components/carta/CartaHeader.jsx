@@ -34,22 +34,22 @@ export default function CartaHeader({ name, subtitle, theme, lang, copy, onToggl
       className="carta-header sticky top-0 z-40 bg-[var(--bg)]/95 backdrop-blur"
       style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}
     >
-      <div className="mx-auto flex w-full max-w-[1100px] items-center gap-3 px-4 py-2">
+      <div className="mx-auto flex w-full max-w-[1100px] items-center gap-3 px-4 py-3">
         <span
           aria-hidden="true"
-          className="carta-serif grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-lg text-[var(--accent-ink)]"
+          className="carta-serif carta-brandmark grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg text-[var(--accent-ink)]"
         >
           {initialOf(name)}
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="carta-serif truncate text-[1.35rem] font-semibold leading-none tracking-tight">{name}</h1>
-          <p className="mt-1 truncate text-xs text-[var(--muted)]">{subtitle}</p>
+          <p className="mt-1 truncate text-[0.68rem] font-medium tracking-wide text-[var(--muted)]">{subtitle}</p>
         </div>
         <button
           type="button"
           onClick={onToggleLang}
           aria-label={lang === "es" ? copy.langToEn : copy.langToEs}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--surface)] text-xs font-semibold text-[var(--text)]"
+          className="carta-control grid h-11 w-11 shrink-0 place-items-center rounded-full text-xs font-bold text-[var(--text)]"
         >
           {lang === "es" ? "EN" : "ES"}
         </button>
@@ -57,7 +57,7 @@ export default function CartaHeader({ name, subtitle, theme, lang, copy, onToggl
           type="button"
           onClick={onToggleTheme}
           aria-label={light ? copy.themeToDark : copy.themeToLight}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--surface)] text-[var(--accent)]"
+          className="carta-control grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--accent)]"
         >
           {light ? (
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
