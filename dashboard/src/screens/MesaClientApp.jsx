@@ -6,7 +6,7 @@ import { currency } from "../lib/format";
 import { readMenuStock, writeMenuStockTags } from "../lib/menuStock";
 import "./../components/carta/carta.css";
 import { COPY } from "../components/carta/copy";
-import { categoryDomId, dishMarks, displayDishName, formatMenuPrice } from "../components/carta/cartaFormat";
+import { categoryDomId, displayDishName, formatMenuPrice } from "../components/carta/cartaFormat";
 import CartaHeader, { CartaFrame, CartaNotice } from "../components/carta/CartaHeader";
 import CategoryNav from "../components/carta/CategoryNav";
 import DishCard from "../components/carta/DishCard";
@@ -130,7 +130,6 @@ export default function MesaClientApp() {
   const [place, setPlace] = useState({ address: "", openingHours: "", whatsapp: "" });
   const [selectedId, setSelectedId] = useState("");
   const [activeCategory, setActiveCategory] = useState("");
-  const [dietFilter, setDietFilter] = useState("");
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("carta_theme_v1") === "dark" ? "dark" : "light";
@@ -138,13 +137,7 @@ export default function MesaClientApp() {
       return "dark";
     }
   });
-  const [lang, setLang] = useState(() => {
-    try {
-      return localStorage.getItem("carta_lang_v1") === "en" ? "en" : "es";
-    } catch {
-      return "es";
-    }
-  });
+  const lang = "es";
   const copy = COPY[lang] || COPY.es;
 
   const visibleMenuItems = useMemo(
@@ -175,18 +168,9 @@ export default function MesaClientApp() {
           .toLowerCase();
         if (!words.every((word) => haystack.includes(word))) return false;
       }
-      if (dietFilter && !dishMarks(item).includes(dietFilter)) return false;
       return true;
     });
-  }, [menuSearchQuery, visibleMenuItems, dietFilter]);
-
-  const dietOptions = useMemo(() => {
-    const found = new Set();
-    for (const item of visibleMenuItems) {
-      for (const mark of dishMarks(item)) found.add(mark);
-    }
-    return ["vegetariano", "sintacc", "picante"].filter((id) => found.has(id));
-  }, [visibleMenuItems]);
+  }, [menuSearchQuery, visibleMenuItems]);
 
   const groupedMenu = useMemo(() => groupMenuByCategory(menuItemsFiltered), [menuItemsFiltered]);
   const mesaBlocked = parsedTableNumber != null && blockedTables.includes(parsedTableNumber);
@@ -380,18 +364,6 @@ export default function MesaClientApp() {
       const next = prev === "light" ? "dark" : "light";
       try {
         localStorage.setItem("carta_theme_v1", next);
-      } catch {
-        /* La preferencia queda solo en esta visita. */
-      }
-      return next;
-    });
-  }
-
-  function toggleLang() {
-    setLang((prev) => {
-      const next = prev === "es" ? "en" : "es";
-      try {
-        localStorage.setItem("carta_lang_v1", next);
       } catch {
         /* La preferencia queda solo en esta visita. */
       }
@@ -681,7 +653,6 @@ export default function MesaClientApp() {
         lang={lang}
         copy={copy}
         onToggleTheme={toggleTheme}
-        onToggleLang={toggleLang}
       />
       <section className="carta-hero" aria-label="Cocina boliviana">
         <div className="carta-hero-inner">
@@ -737,27 +708,7 @@ export default function MesaClientApp() {
                   className="carta-search h-12 w-full rounded-full bg-[var(--surface)] px-4 text-sm text-[var(--text)] outline-none placeholder:text-[var(--muted)]"
                 />
               </label>
-              {dietOptions.length ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label={copy.filters}>
-                  {dietOptions.map((id) => {
-                    const on = dietFilter === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => setDietFilter(on ? "" : id)}
-                        className={`h-11 rounded-full px-4 text-sm font-medium ${
-                          on ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--surface)] text-[var(--muted)]"
-                        }`}
-                      >
-                        {copy[id]}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {menuSearchQuery.trim() || dietFilter ? (
+              {menuSearchQuery.trim() ? (
                 <p className="text-xs text-[var(--muted)]">
                   {menuItemsFiltered.length} / {visibleMenuItems.length} {copy.products}
                 </p>

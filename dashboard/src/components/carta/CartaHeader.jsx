@@ -26,7 +26,7 @@ function initialOf(name) {
   return letter ? letter.toLocaleUpperCase("es-AR") : "M";
 }
 
-export default function CartaHeader({ name, subtitle, theme, lang, copy, onToggleTheme, onToggleLang, headerRef }) {
+export default function CartaHeader({ name, subtitle, theme, copy, onToggleTheme, headerRef }) {
   const light = theme === "light";
   return (
     <header
@@ -45,14 +45,6 @@ export default function CartaHeader({ name, subtitle, theme, lang, copy, onToggl
           <h1 className="carta-serif truncate text-[1.35rem] font-semibold leading-none tracking-tight">{name}</h1>
           <p className="mt-1 truncate text-[0.68rem] font-medium tracking-wide text-[var(--muted)]">{subtitle}</p>
         </div>
-        <button
-          type="button"
-          onClick={onToggleLang}
-          aria-label={lang === "es" ? copy.langToEn : copy.langToEs}
-          className="carta-control grid h-11 w-11 shrink-0 place-items-center rounded-full text-xs font-bold text-[var(--text)]"
-        >
-          {lang === "es" ? "EN" : "ES"}
-        </button>
         <button
           type="button"
           onClick={onToggleTheme}
