@@ -4,7 +4,7 @@ import { supabase } from "../supabaseClient";
 import { getSession } from "../lib/auth";
 import { fetchRestaurantForDashboard } from "../lib/restaurantTenant";
 import { applyMenuStock, readMenuStock, shortageMessage } from "../lib/menuStock";
-import { liveMesaTables, requestBillPrint, setMesaQrLive } from "../lib/mesaQrLive";
+import { liveMesaTables, processDueBillPayments as settleDueBillJobs, requestBillPrint, setMesaQrLive } from "../lib/mesaQrLive";
 import {
   currency,
   encargoDueAt,
@@ -114,6 +114,7 @@ export default function WaiterApp({ onLogout }) {
   const confirmResolverRef = useRef(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+  const autoPayProcessingRef = useRef(false);
   /** Oculta el numerito del tab tras 1 min (se reinicia si cambia la cantidad del día). */
 
   const menuById = useMemo(() => {
@@ -272,6 +273,38 @@ export default function WaiterApp({ onLogout }) {
       window.removeEventListener("focus", refreshOrders);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
       supabase.removeChannel(channel);
+    };
+  }, [restaurantId]);
+
+  // Respaldo para instalaciones donde el panel de cocina no está abierto.
+  useEffect(() => {
+    if (!restaurantId) return undefined;
+    let active = true;
+
+    async function checkDueBillPayments() {
+      if (!active || autoPayProcessingRef.current || document.visibilityState !== "visible") return;
+      autoPayProcessingRef.current = true;
+      try {
+        const result = await settleDueBillJobs(supabase, restaurantId);
+        if (!active || result.error || !result.updatedOrders.length) return;
+        const byId = new Map(result.updatedOrders.map((row) => [row.id, row]));
+        setOrders((previous) => previous.map((row) => byId.has(row.id) ? { ...row, ...byId.get(row.id) } : row));
+        const table = result.completedJobs.find((job) => job.tableNumber)?.tableNumber;
+        setToast(`La cuenta de la mesa ${table || ""} se marcó pagada automáticamente`);
+        if (table && Number.isFinite(Number(table))) {
+          const liveResult = await setMesaQrLive(supabase, restaurantId, Number(table), false);
+          if (!liveResult.error) setLiveTables(liveMesaTables(liveResult.metadata));
+        }
+      } finally {
+        autoPayProcessingRef.current = false;
+      }
+    }
+
+    checkDueBillPayments();
+    const timer = window.setInterval(checkDueBillPayments, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
     };
   }, [restaurantId]);
 
@@ -1168,7 +1201,7 @@ export default function WaiterApp({ onLogout }) {
                             setBillNotice(
                               result.error
                                 ? result.error.message || "No se pudo enviar la cuenta"
-                                : "Cuenta enviada a la impresora"
+                                : "Cuenta enviada. Se marcará pagada automáticamente en 2 minutos."
                             );
                           }}
                           className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-800 disabled:opacity-50 lg:px-6 lg:py-3 lg:text-base"
