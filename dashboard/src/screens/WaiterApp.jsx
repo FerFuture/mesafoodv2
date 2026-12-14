@@ -24,47 +24,6 @@ import {
 } from "../lib/format";
 
 const HISTORY_HOURS = 72;
-/** El contador del tab "Pedidos realizados" se oculta tras este tiempo (ms). */
-const PEDIDOS_REALIZADOS_BADGE_MS = 60_000;
-
-function localDateInputValue(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function scheduledDeliveryIso(dateValue, timeValue) {
-  const date = String(dateValue || "").trim();
-  const time = String(timeValue || "").trim();
-  if (!time) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "";
-  const [year, month, day] = date.split("-").map(Number);
-  const [hours, minutes] = time.split(":").map(Number);
-  const scheduled = new Date(year, month - 1, day, hours, minutes, 0, 0);
-  if (Number.isNaN(scheduled.getTime())) return "";
-  return scheduled.toISOString();
-}
-
-function formatScheduledDeliveryTimeInput(rawValue) {
-  const digits = String(rawValue || "")
-    .replace(/\D/g, "")
-    .slice(0, 4);
-  if (!digits) return "";
-  if (digits.length <= 2) return digits;
-  return `${digits.slice(0, 2)}:${digits.slice(2)}`;
-}
-
-function normalizeScheduledDeliveryTimeInput(rawValue) {
-  const digits = String(rawValue || "")
-    .replace(/\D/g, "")
-    .slice(0, 4);
-  if (!digits) return "";
-  if (digits.length === 3) return `0${digits.slice(0, 1)}:${digits.slice(1)}`;
-  if (digits.length === 4) return `${digits.slice(0, 2)}:${digits.slice(2)}`;
-  return digits;
-}
-
 /** Pedido originado en el panel Mozo (notas típicas), sin usar solo payment_method. */
 function orderFromWaiterPanel(order) {
   const notes = String(order?.notes || "").trim();
@@ -73,6 +32,29 @@ function orderFromWaiterPanel(order) {
   if (/^Mozo\s*·\s*Encargo\b/i.test(notes)) return true;
   if (/Origen:\s*mozo\b/i.test(notes)) return true;
   return false;
+}
+
+function waiterNameFromOrder(order) {
+  const match = String(order?.notes || "").match(/(?:^|[·|])\s*Mozo:\s*([^·|]+)/i);
+  return match?.[1]?.trim() || "";
+}
+
+const WAITER_TABLE_COLORS = [
+  "border-sky-400/60 bg-sky-500/20 text-sky-100",
+  "border-fuchsia-400/60 bg-fuchsia-500/20 text-fuchsia-100",
+  "border-amber-400/60 bg-amber-500/20 text-amber-100",
+  "border-cyan-400/60 bg-cyan-500/20 text-cyan-100",
+  "border-violet-400/60 bg-violet-500/20 text-violet-100",
+  "border-lime-400/60 bg-lime-500/20 text-lime-100",
+  "border-rose-400/60 bg-rose-500/20 text-rose-100",
+  "border-teal-400/60 bg-teal-500/20 text-teal-100"
+];
+
+function waiterTableColor(name) {
+  if (!name) return "border-amber-500/40 bg-amber-500/10 text-amber-100";
+  let hash = 0;
+  for (const char of name.toLocaleLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  return WAITER_TABLE_COLORS[Math.abs(hash) % WAITER_TABLE_COLORS.length];
 }
 
 function buildCartLines(cartById, menuById) {
@@ -100,37 +82,20 @@ function cartTotal(cartById, menuById) {
   return Math.round(t * 100) / 100;
 }
 
-const ENCARGO_PRESETS = [
-  { id: "10", label: "En 10 min", minutes: 10 },
-  { id: "20", label: "En 20 min", minutes: 20 },
-  { id: "30", label: "En 30 min", minutes: 30 },
-  { id: "60", label: "En 1 hora", minutes: 60 },
-  { id: "hora", label: "Elegir hora", minutes: 0 }
-];
-
 export default function WaiterApp({ onLogout }) {
   const navigate = useNavigate();
   const canReturnToAdmin = ["admin", "encargado", "maestro"].includes(getSession()?.role);
   const [restaurantId, setRestaurantId] = useState("");
   const [restaurantName, setRestaurantName] = useState("");
   const [botNumber, setBotNumber] = useState("");
-  const [waiterFulfillmentSelectorEnabled, setWaiterFulfillmentSelectorEnabled] = useState(false);
   const [menuItems, setMenuItems] = useState([]);
   const [menuSearchQuery, setMenuSearchQuery] = useState("");
   const [orders, setOrders] = useState([]);
   const [cartById, setCartById] = useState({});
-  const [fulfillmentType, setFulfillmentType] = useState("mesa");
   const [tableNumber, setTableNumber] = useState("");
   const [mesaWarning, setMesaWarning] = useState("");
-  const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [deliveryWarning, setDeliveryWarning] = useState("");
-  const [scheduledDeliveryDate, setScheduledDeliveryDate] = useState(() => localDateInputValue());
-  const [scheduledDeliveryTime, setScheduledDeliveryTime] = useState("");
-  const [encargoName, setEncargoName] = useState("");
-  const [encargoPreset, setEncargoPreset] = useState("10");
   const [observacion, setObservacion] = useState("");
   const tableInputRef = useRef(null);
-  const addressInputRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [billNotice, setBillNotice] = useState("");
@@ -147,7 +112,6 @@ export default function WaiterApp({ onLogout }) {
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   /** Oculta el numerito del tab tras 1 min (se reinicia si cambia la cantidad del día). */
-  const [hidePedidosRealizadosBadge, setHidePedidosRealizadosBadge] = useState(false);
 
   const menuById = useMemo(() => {
     const m = new Map();
@@ -195,17 +159,10 @@ export default function WaiterApp({ onLogout }) {
         data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
           ? data.metadata
           : {};
-      setWaiterFulfillmentSelectorEnabled(metadataObj.waiter_fulfillment_selector_enabled === true);
       setLiveTables(liveMesaTables(metadataObj));
     }
     loadRestaurant();
   }, []);
-
-  useEffect(() => {
-    if (waiterFulfillmentSelectorEnabled) return;
-    setFulfillmentType((current) => (current === "delivery" ? "mesa" : current));
-    setDeliveryWarning("");
-  }, [waiterFulfillmentSelectorEnabled]);
 
   useEffect(() => {
     if (!restaurantId) return undefined;
@@ -367,18 +324,17 @@ export default function WaiterApp({ onLogout }) {
     return Array.from({ length: count }, (_, index) => index + 1);
   }, [openOrdersByTable, tableCount]);
 
-  useEffect(() => {
-    if (myOrdersToday.length === 0) {
-      setHidePedidosRealizadosBadge(false);
-      return undefined;
+  const waiterByTable = useMemo(() => {
+    const owners = new Map();
+    for (const [table, list] of openOrdersByTable) {
+      const firstOrder = [...list].sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      )[0];
+      const name = waiterNameFromOrder(firstOrder);
+      owners.set(table, { name, color: waiterTableColor(name) });
     }
-    setHidePedidosRealizadosBadge(false);
-    const id = window.setTimeout(
-      () => setHidePedidosRealizadosBadge(true),
-      PEDIDOS_REALIZADOS_BADGE_MS
-    );
-    return () => window.clearTimeout(id);
-  }, [myOrdersToday.length]);
+    return owners;
+  }, [openOrdersByTable]);
 
   function requestConfirm({
     title = "Confirmar acción",
@@ -421,49 +377,30 @@ export default function WaiterApp({ onLogout }) {
     });
   }
 
-  async function performSubmitOrder(tableNum, deliveryDetails = null, encargoDetails = null) {
+  async function performSubmitOrder(tableNum) {
     const session = getSession();
     const waiterName = session?.username ? String(session.username).trim() : "";
     const userPart = waiterName ? ` · Mozo: ${waiterName}` : "";
-    const deliveryAddressTrimmed = String(deliveryDetails?.address || "").trim();
-    const scheduledAt = encargoDetails?.scheduledAt || deliveryDetails?.scheduledAt || null;
-    const encargoCustomer = String(encargoDetails?.name || "")
-      .replace(/[·|]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    const paraPart = encargoDetails && scheduledAt ? ` · Para: ${scheduledAt}` : "";
-    const notes = encargoDetails
-      ? `Mozo · Encargo${encargoCustomer ? `: ${encargoCustomer}` : ""}${paraPart}${userPart}`
-      : deliveryDetails
-        ? `Mozo · Delivery${userPart}`
-        : `Mozo · Mesa: ${tableNum}${userPart}`;
-
+    const notes = `Mozo · Mesa: ${tableNum}${userPart}`;
     const row = {
       restaurant_id: restaurantId,
-      customer_number: deliveryDetails ? botNumber : "",
+      customer_number: "",
       bot_number: botNumber,
       items: cartLines,
       notes,
       status: "confirmed",
-      payment_method: deliveryDetails || encargoDetails ? "efectivo" : "efectivo_mesa",
-      payment_status: deliveryDetails ? "paid" : "pending",
-      payment_paid_at: deliveryDetails ? new Date().toISOString() : null,
-      fulfillment_type: encargoDetails ? "encargo" : deliveryDetails ? "delivery_mozo" : "mesa",
+      payment_method: "efectivo_mesa",
+      payment_status: "pending",
+      payment_paid_at: null,
+      fulfillment_type: "mesa",
+      table_number: tableNum,
       total_price: totalAmount,
       total_amount: totalAmount,
       subtotal_amount: totalAmount,
       created_at: new Date().toISOString()
     };
-    if (deliveryDetails) {
-      row.address = deliveryAddressTrimmed;
-      row.scheduled_delivery_at = scheduledAt;
-    } else if (!encargoDetails) {
-      row.table_number = tableNum;
-    }
     const observacionTrimmed = String(observacion || "").trim();
-    if (observacionTrimmed) {
-      row.observacion = observacionTrimmed;
-    }
+    if (observacionTrimmed) row.observacion = observacionTrimmed;
 
     setSubmitting(true);
     const stockResult = await applyMenuStock(supabase, restaurantId, cartLines, "consume");
@@ -477,7 +414,6 @@ export default function WaiterApp({ onLogout }) {
       return;
     }
     let { data, error: insErr } = await supabase.from("orders").insert(row).select("*").single();
-
     if (insErr && /table_number/i.test(insErr.message || "")) {
       const fallback = { ...row };
       delete fallback.table_number;
@@ -485,14 +421,6 @@ export default function WaiterApp({ onLogout }) {
       data = retry.data;
       insErr = retry.error;
     }
-    if (insErr && /scheduled_delivery_at/i.test(insErr.message || "")) {
-      const fallback = { ...row };
-      delete fallback.scheduled_delivery_at;
-      const retry = await supabase.from("orders").insert(fallback).select("*").single();
-      data = retry.data;
-      insErr = retry.error;
-    }
-
     if (insErr) {
       await applyMenuStock(supabase, restaurantId, cartLines, "restore");
       setError(`No se pudo crear el pedido: ${insErr.message}`);
@@ -502,105 +430,47 @@ export default function WaiterApp({ onLogout }) {
 
     if (stockResult.patches?.length) {
       const patched = new Map(stockResult.patches.map((patch) => [patch.id, patch]));
-      setMenuItems((prev) =>
-        prev
-          .map((item) => {
-            const patch = patched.get(item.id);
-            if (!patch) return item;
-            return patch.available ? { ...item, tags: patch.tags, available: true } : null;
-          })
-          .filter(Boolean)
-      );
+      setMenuItems((prev) => prev.map((item) => {
+        const patch = patched.get(item.id);
+        if (!patch) return item;
+        return patch.available ? { ...item, tags: patch.tags, available: true } : null;
+      }).filter(Boolean));
     }
-
     if (data) {
-      setOrders((prev) => [data, ...prev.filter((o) => o.id !== data.id)]);
+      setOrders((prev) => [data, ...prev.filter((order) => order.id !== data.id)]);
       setCartById({});
       setTableNumber("");
-      setDeliveryAddress("");
-      setScheduledDeliveryDate(localDateInputValue());
-      setScheduledDeliveryTime("");
-      setEncargoName("");
-      setEncargoPreset("10");
       setObservacion("");
-      if (encargoDetails) {
-        setTab("history");
-        setToast("Encargo anotado. Cocina lo imprime 10 minutos antes.");
-      } else if (deliveryDetails) {
-        setTab("history");
-        setToast("Listo · delivery enviado a cocina");
-      } else {
-        const hadOpenAccount = orders.some(
-          (row) =>
-            orderIsTableService(row) &&
-            Number(tableNumberLabel(row)) === Number(tableNum) &&
-            normalizeOrderStatus(row) !== "cancelled" &&
-            !paymentIsApproved(row)
-        );
-        const liveResult = await setMesaQrLive(supabase, restaurantId, tableNum, true);
-        if (!liveResult.error) setLiveTables(liveMesaTables(liveResult.metadata));
-        setSelectedMesa(Number(tableNum));
-        setTab("mesas");
-        setToast(
-          hadOpenAccount
-            ? `Agregado a la mesa ${tableNum} · enviado a cocina`
-            : "Listo · enviado a cocina"
-        );
-      }
+      const hadOpenAccount = orders.some((order) =>
+        orderIsTableService(order) &&
+        Number(tableNumberLabel(order)) === Number(tableNum) &&
+        normalizeOrderStatus(order) !== "cancelled" &&
+        !paymentIsApproved(order)
+      );
+      const liveResult = await setMesaQrLive(supabase, restaurantId, tableNum, true);
+      if (!liveResult.error) setLiveTables(liveMesaTables(liveResult.metadata));
+      setSelectedMesa(Number(tableNum));
+      setTab("mesas");
+      setToast(hadOpenAccount
+        ? `Agregado a la mesa ${tableNum} · enviado a cocina`
+        : "Listo · enviado a cocina");
     }
     setSubmitting(false);
-  }
-
-  function encargoScheduledAt() {
-    if (encargoPreset === "hora") {
-      return scheduledDeliveryIso(localDateInputValue(), scheduledDeliveryTime);
-    }
-    const preset = ENCARGO_PRESETS.find((item) => item.id === encargoPreset);
-    const minutes = preset?.minutes || 10;
-    return new Date(Date.now() + minutes * 60 * 1000).toISOString();
   }
 
   async function submitOrder() {
     setError("");
     setMesaWarning("");
-    setDeliveryWarning("");
-    const isDelivery = fulfillmentType === "delivery";
-    const isEncargo = fulfillmentType === "encargo";
     const table = String(tableNumber || "").trim();
     const tableNum = parseInt(table, 10);
-    const mesaMissing = !table;
-    const mesaInvalid = Boolean(table) && (!Number.isFinite(tableNum) || tableNum < 1);
-    if (!isDelivery && !isEncargo && (mesaMissing || mesaInvalid)) {
-      const msg = mesaMissing
+    if (!table || !Number.isFinite(tableNum) || tableNum < 1) {
+      const msg = !table
         ? "Te olvidaste de indicar la mesa. Ingresá el número antes de enviar a cocina."
         : "Ingresá un número de mesa válido (1 o más).";
       setError(msg);
       setMesaWarning(msg);
       tableInputRef.current?.focus();
       tableInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-    const address = String(deliveryAddress || "").trim();
-    const scheduledAt = scheduledDeliveryIso(scheduledDeliveryDate, scheduledDeliveryTime);
-    if (isDelivery && !address) {
-      const msg = "Ingresá la dirección del delivery antes de enviar el pedido.";
-      setError(msg);
-      setDeliveryWarning(msg);
-      addressInputRef.current?.focus();
-      addressInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-    if (isDelivery && scheduledAt === "") {
-      const msg = "Revisá la fecha y hora programada del delivery.";
-      setError(msg);
-      setDeliveryWarning(msg);
-      return;
-    }
-    const encargoAt = isEncargo ? encargoScheduledAt() : null;
-    if (isEncargo && (!encargoAt || new Date(encargoAt).getTime() <= Date.now() - 60 * 1000)) {
-      const msg = "Elegí en cuánto lo quiere, o una hora que todavía no pasó.";
-      setError(msg);
-      setDeliveryWarning(msg);
       return;
     }
     if (cartLines.length === 0) {
@@ -616,95 +486,48 @@ export default function WaiterApp({ onLogout }) {
     for (const [itemId, qty] of Object.entries(cartById)) {
       const item = menuById.get(itemId);
       if (!item || qty < 1) continue;
-      const p = Number(item.price);
-      const lineTotal = Number.isFinite(p) ? Math.round(p * qty * 100) / 100 : 0;
+      const price = Number(item.price);
       summaryLines.push({
         key: itemId,
         name: String(item.name || "").trim() || "Ítem",
         qty,
-        lineTotal
+        lineTotal: Number.isFinite(price) ? Math.round(price * qty * 100) / 100 : 0
       });
     }
-
     const confirmed = await requestConfirm({
-      title: isEncargo ? "Confirmar encargo" : "Confirmar envío a cocina",
-      message: isEncargo
-        ? "Queda anotado sin mesa. Cocina imprime la comanda 10 minutos antes."
-        : "Revisá el pedido. Si está bien, tocá enviar para mandarlo a cocina.",
-      confirmLabel: isEncargo ? "Anotar encargo" : "Sí, enviar a cocina",
+      title: "Confirmar pedido",
+      message: "Revisá la mesa y los productos. Si está bien, tocá enviar para mandarlo a cocina.",
+      confirmLabel: "Enviar a cocina",
       cancelLabel: "Volver a editar",
       tone: "info",
       body: (
         <div className="mt-3 space-y-3 border-t border-slate-700/80 pt-3 text-left">
           <p className="text-sm">
-            <span className="text-slate-500">Modalidad</span>{" "}
-            <span className="font-semibold text-white">
-              {isEncargo ? "Encargo" : isDelivery ? "Delivery" : `Mesa ${tableNum}`}
-            </span>
+            <span className="text-slate-500">Mesa</span>{" "}
+            <span className="font-semibold text-white">{tableNum}</span>
           </p>
-          {isEncargo ? (
-            <div className="space-y-1 text-sm">
-              <p>
-                <span className="text-slate-500">Cliente</span>{" "}
-                <span className="font-semibold text-white">{String(encargoName || "").trim() || "Sin nombre"}</span>
-              </p>
-              <p>
-                <span className="text-slate-500">Para</span>{" "}
-                <span className="font-semibold text-white">{formatDateTime(encargoAt)}</span>
-              </p>
-            </div>
-          ) : null}
-          {isDelivery ? (
-            <div className="space-y-1 text-sm">
-              <p>
-                <span className="text-slate-500">Dirección</span>{" "}
-                <span className="font-semibold text-white">{address}</span>
-              </p>
-              <p>
-                <span className="text-slate-500">Horario</span>{" "}
-                <span className="font-semibold text-white">
-                  {scheduledAt ? formatDateTime(scheduledAt) : "Sin horario programado"}
-                </span>
-              </p>
-            </div>
-          ) : null}
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ítems</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Productos</p>
             <ul className="mt-1 max-h-52 space-y-1 overflow-y-auto rounded-lg border border-slate-700/60 bg-slate-950/50 px-3 py-2 text-sm text-slate-200">
               {summaryLines.map(({ key, name, qty, lineTotal }) => (
                 <li key={key} className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
-                  <span>
-                    <span className="font-medium text-emerald-100/90">{name}</span>
-                    <span className="text-slate-500"> × {qty}</span>
-                  </span>
+                  <span><span className="font-medium text-emerald-100/90">{name}</span><span className="text-slate-500"> × {qty}</span></span>
                   <span className="tabular-nums text-slate-400">{currency(lineTotal)}</span>
                 </li>
               ))}
             </ul>
           </div>
           <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-slate-700/60 pt-2 text-sm">
-            <span className="text-slate-500">Total del pedido</span>
+            <span className="text-slate-500">Total</span>
             <span className="text-lg font-bold tabular-nums text-emerald-300">{currency(totalAmount)}</span>
           </p>
           {String(observacion || "").trim() ? (
-            <p className="text-sm">
-              <span className="text-slate-500">Observación</span>{" "}
-              <span className="font-medium text-amber-100">{String(observacion).trim()}</span>
-            </p>
+            <p className="text-sm"><span className="text-slate-500">Observación</span>{" "}<span className="font-medium text-amber-100">{String(observacion).trim()}</span></p>
           ) : null}
         </div>
       )
     });
-
-    if (!confirmed) return;
-
-    await performSubmitOrder(
-      isDelivery || isEncargo ? null : tableNum,
-      isDelivery ? { address, scheduledAt } : null,
-      isEncargo
-        ? { name: encargoName, scheduledAt: encargoAt }
-        : null
-    );
+    if (confirmed) await performSubmitOrder(tableNum);
   }
 
   async function confirmOrderPayment(order) {
@@ -848,6 +671,88 @@ export default function WaiterApp({ onLogout }) {
     setToast("Delivery marcado como entregado");
   }
 
+  async function removeOrderItem(order, itemIndex) {
+    if (!order?.id || savingOrderId) return;
+    const status = normalizeOrderStatus(order);
+    if (status === "cancelled" || status === "delivered" || paymentIsApproved(order)) {
+      setError("No se pueden editar productos de un pedido cerrado o ya pagado.");
+      return;
+    }
+    const currentItems = Array.isArray(order.items) ? order.items : [];
+    const removedItem = currentItems[itemIndex];
+    if (!removedItem) return;
+    const itemName = typeof removedItem === "string"
+      ? removedItem.trim()
+      : String(removedItem.name || removedItem.title || "Producto").trim();
+    const menuMatch = menuItems.find((item) => String(item.name || "").trim() === itemName);
+    const itemPrice = Number(
+      typeof removedItem === "object" && removedItem !== null
+        ? removedItem.price ?? menuMatch?.price
+        : menuMatch?.price
+    );
+    if (!Number.isFinite(itemPrice) || itemPrice < 0) {
+      setError(`No pude calcular el nuevo total de “${itemName}”. Revisá el precio del producto en el menú.`);
+      return;
+    }
+    const ok = await requestConfirm({
+      title: "Quitar producto del pedido",
+      message: `Se quitará una unidad de “${itemName}” y se actualizará el total. Si la comanda ya salió, avisá a cocina para que no preparen ese producto.`,
+      confirmLabel: "Quitar producto",
+      cancelLabel: "Volver",
+      tone: "danger"
+    });
+    if (!ok) return;
+
+    const nextItems = currentItems.filter((_, index) => index !== itemIndex);
+    const nextTotal = Math.round(Math.max(0, subtotalForOrder(order) - itemPrice) * 100) / 100;
+    const patch = {
+      items: nextItems,
+      subtotal_amount: nextTotal,
+      total_amount: nextTotal,
+      total_price: nextTotal
+    };
+    if (order.final_total_amount != null) {
+      patch.final_total_amount = Math.round(Math.max(0, Number(order.final_total_amount) - itemPrice) * 100) / 100;
+    }
+
+    setError("");
+    setSavingOrderId(order.id);
+    const { data: updatedOrder, error: updateError } = await supabase
+      .from("orders")
+      .update(patch)
+      .eq("id", order.id)
+      .eq("restaurant_id", restaurantId)
+      .neq("status", "cancelled")
+      .select("*")
+      .maybeSingle();
+    if (updateError || !updatedOrder) {
+      setError(updateError ? `No se pudo editar el pedido: ${updateError.message}` : "El pedido cambió o se cerró. Actualizá y volvé a intentar.");
+      setSavingOrderId(null);
+      return;
+    }
+    setOrders((prev) => prev.map((row) => row.id === order.id ? updatedOrder : row));
+    const stockResult = await applyMenuStock(supabase, restaurantId, [{ name: itemName }], "restore");
+    if (!stockResult.ok) {
+      setError(`El pedido y el total se actualizaron, pero no se pudo devolver el producto al stock: ${stockResult.error || "error desconocido"}`);
+    } else {
+      setToast(`Se quitó ${itemName} y se actualizó el total`);
+    }
+    setSavingOrderId(null);
+  }
+
+  function removeAccountItem(accountOrders, itemName) {
+    const order = [...accountOrders]
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+      .find((row) => Array.isArray(row.items) && row.items.some((item) =>
+        String(typeof item === "string" ? item : item?.name || item?.title || "").trim() === itemName
+      ));
+    if (!order) return;
+    const itemIndex = order.items.findIndex((item) =>
+      String(typeof item === "string" ? item : item?.name || item?.title || "").trim() === itemName
+    );
+    removeOrderItem(order, itemIndex);
+  }
+
   const groupedMenu = useMemo(() => {
     const raw = String(menuSearchQuery || "").trim().toLowerCase();
     const words = raw ? raw.split(/\s+/).filter(Boolean) : [];
@@ -902,6 +807,13 @@ export default function WaiterApp({ onLogout }) {
               <p className="text-xs font-medium text-slate-200 lg:text-base">{waiterIdentityLabel}</p>
             ) : null}
             <p className="text-xs text-slate-400 lg:text-base">{restaurantName || "…"}</p>
+            <button
+              type="button"
+              onClick={() => setTab("history")}
+              className="mt-1 text-xs text-slate-500 underline decoration-slate-700 underline-offset-2 hover:text-slate-300"
+            >
+              Ver pedidos realizados{myOrdersToday.length ? ` (${myOrdersToday.length})` : ""}
+            </button>
           </div>
           <div className="flex items-center gap-2">
             {canReturnToAdmin ? (
@@ -932,7 +844,7 @@ export default function WaiterApp({ onLogout }) {
                 : "text-slate-400 hover:bg-slate-800/60"
             }`}
           >
-            Nuevo pedido
+            Tomar pedido
           </button>
           <button
             type="button"
@@ -950,22 +862,6 @@ export default function WaiterApp({ onLogout }) {
               </span>
             ) : null}
           </button>
-          <button
-            type="button"
-            onClick={() => setTab("history")}
-            className={`relative flex-1 rounded-lg py-2 text-sm font-medium lg:py-3 lg:text-lg ${
-              tab === "history"
-                ? "bg-emerald-500/20 text-emerald-200"
-                : "text-slate-400 hover:bg-slate-800/60"
-            }`}
-          >
-            Pedidos realizados
-            {myOrdersToday.length > 0 && !hidePedidosRealizadosBadge ? (
-              <span className="absolute -right-1 -top-1 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-sky-500 px-1 text-[10px] font-bold text-slate-950">
-                {myOrdersToday.length}
-              </span>
-            ) : null}
-          </button>
         </div>
       </header>
 
@@ -978,246 +874,38 @@ export default function WaiterApp({ onLogout }) {
 
         {tab === "order" ? (
           <div className="space-y-5">
-            <div className="rounded-xl border border-slate-700 bg-slate-900/60 p-4">
-              <p className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-                Modalidad
-              </p>
-              <div className={`mt-2 grid gap-2 ${waiterFulfillmentSelectorEnabled ? "grid-cols-3" : "grid-cols-2"}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFulfillmentType("mesa");
-                    setDeliveryWarning("");
-                    setError("");
-                  }}
-                  className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
-                    fulfillmentType === "mesa"
-                      ? "border-violet-500/50 bg-violet-500/20 text-violet-100"
-                      : "border-slate-600 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                  }`}
-                  translate="no"
-                >
-                  Mesa
-                </button>
-                {waiterFulfillmentSelectorEnabled ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFulfillmentType("delivery");
-                    setMesaWarning("");
-                    setError("");
-                  }}
-                  className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
-                    fulfillmentType === "delivery"
-                      ? "border-sky-500/50 bg-sky-500/20 text-sky-100"
-                      : "border-slate-600 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                  }`}
-                  translate="no"
-                >
-                  Delivery
-                </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFulfillmentType("encargo");
-                    setMesaWarning("");
-                    setDeliveryWarning("");
-                    setError("");
-                  }}
-                  className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
-                    fulfillmentType === "encargo"
-                      ? "border-amber-500/50 bg-amber-500/20 text-amber-100"
-                      : "border-slate-600 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                  }`}
-                >
-                  Encargo
-                </button>
-              </div>
-            </div>
-
             <div
               className={`rounded-xl border bg-slate-900/60 p-4 ${
-                mesaWarning
-                  ? "border-amber-500/50 ring-1 ring-amber-500/25"
-                  : "border-slate-700"
+                mesaWarning ? "border-amber-500/50 ring-1 ring-amber-500/25" : "border-slate-700"
               }`}
             >
-              {fulfillmentType === "encargo" ? (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-                      Nombre <span className="normal-case tracking-normal text-slate-500">(opcional)</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ej: Juan"
-                      value={encargoName}
-                      maxLength={60}
-                      onChange={(e) => setEncargoName(e.target.value)}
-                      className="mt-2 h-12 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 text-base font-semibold text-white outline-none focus:border-emerald-500/50"
-                    />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-slate-400">Para cuándo</p>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {ENCARGO_PRESETS.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            setEncargoPreset(preset.id);
-                            setDeliveryWarning("");
-                            setError("");
-                          }}
-                          className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
-                            encargoPreset === preset.id
-                              ? "border-amber-500/50 bg-amber-500/20 text-amber-100"
-                              : "border-slate-600 bg-slate-950 text-slate-300 hover:bg-slate-800"
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                    {encargoPreset === "hora" ? (
-                      <input
-                        type="text"
-                        value={scheduledDeliveryTime}
-                        inputMode="numeric"
-                        placeholder="HH:MM"
-                        autoComplete="off"
-                        maxLength={5}
-                        onChange={(e) => {
-                          setScheduledDeliveryTime(formatScheduledDeliveryTimeInput(e.target.value));
-                          setDeliveryWarning("");
-                          setError("");
-                        }}
-                        onBlur={(e) => {
-                          setScheduledDeliveryTime(normalizeScheduledDeliveryTimeInput(e.target.value));
-                        }}
-                        className="mt-3 h-12 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 text-base font-semibold text-white outline-none focus:border-emerald-500/50"
-                      />
-                    ) : null}
-                  </div>
-                  {deliveryWarning ? (
-                    <p className="text-sm font-medium text-amber-200" role="alert">
-                      {deliveryWarning}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-slate-500">
-                      Sin mesa. Cocina recibe la comanda unos 10 minutos antes de esa hora.
-                    </p>
-                  )}
-                </div>
-              ) : fulfillmentType === "delivery" ? (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-                      Dirección
-                    </label>
-                    <input
-                      ref={addressInputRef}
-                      type="text"
-                      placeholder="Ej: Av. Siempre Viva 742"
-                      value={deliveryAddress}
-                      onChange={(e) => {
-                        setDeliveryAddress(e.target.value);
-                        setDeliveryWarning("");
-                        setError("");
-                      }}
-                      className={`mt-2 h-12 w-full rounded-lg border bg-slate-950 px-3 text-base font-semibold text-white outline-none focus:border-emerald-500/50 ${
-                        deliveryWarning ? "border-amber-500/60" : "border-slate-600"
-                      }`}
-                    />
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-                        Fecha programada
-                      </label>
-                      <input
-                        type="date"
-                        value={scheduledDeliveryDate}
-                        onChange={(e) => {
-                          setScheduledDeliveryDate(e.target.value);
-                          setDeliveryWarning("");
-                          setError("");
-                        }}
-                        className="mt-2 h-12 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 text-base font-semibold text-white outline-none focus:border-emerald-500/50"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
-                        Hora programada
-                      </label>
-                      <input
-                        type="text"
-                        value={scheduledDeliveryTime}
-                        inputMode="numeric"
-                        placeholder="HH:MM"
-                        autoComplete="off"
-                        maxLength={5}
-                        onChange={(e) => {
-                          setScheduledDeliveryTime(formatScheduledDeliveryTimeInput(e.target.value));
-                          setDeliveryWarning("");
-                          setError("");
-                        }}
-                        onBlur={(e) => {
-                          setScheduledDeliveryTime(normalizeScheduledDeliveryTimeInput(e.target.value));
-                          setDeliveryWarning("");
-                          setError("");
-                        }}
-                        className="mt-2 h-12 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 text-base font-semibold text-white outline-none focus:border-emerald-500/50"
-                      />
-                    </div>
-                  </div>
-                  {deliveryWarning ? (
-                    <p className="text-sm font-medium text-amber-200" role="alert">
-                      {deliveryWarning}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-slate-500">
-                      La hora es opcional. Si queda vacía, el delivery sale sin horario programado.
-                    </p>
-                  )}
-                </div>
+              <label className="block text-xs font-medium uppercase tracking-wider text-slate-400" translate="no">
+                Número de mesa
+              </label>
+              <input
+                ref={tableInputRef}
+                type="number"
+                min={1}
+                inputMode="numeric"
+                placeholder="Ej: 12"
+                value={tableNumber}
+                onChange={(e) => {
+                  setTableNumber(e.target.value);
+                  setMesaWarning("");
+                  setError("");
+                }}
+                className={`mt-2 h-12 w-full rounded-lg border bg-slate-950 px-3 text-lg font-semibold text-white outline-none focus:border-emerald-500/50 ${
+                  mesaWarning ? "border-amber-500/60" : "border-slate-600"
+                }`}
+              />
+              {mesaWarning ? (
+                <p className="mt-2 text-sm font-medium text-amber-200" role="alert">{mesaWarning}</p>
+              ) : (openOrdersByTable.get(Number(tableNumber)) || []).length > 0 ? (
+                <p className="mt-2 text-xs text-amber-200">
+                  La mesa {Number(tableNumber)} tiene una cuenta abierta. El nuevo pedido se suma a esa cuenta.
+                </p>
               ) : (
-                <>
-                  <label
-                    className="block text-xs font-medium uppercase tracking-wider text-slate-400"
-                    translate="no"
-                  >
-                    Mesa
-                  </label>
-                  <input
-                    ref={tableInputRef}
-                    type="number"
-                    min={1}
-                    inputMode="numeric"
-                    placeholder="Ej: 12"
-                    value={tableNumber}
-                    onChange={(e) => {
-                      setTableNumber(e.target.value);
-                      setMesaWarning("");
-                      setError("");
-                    }}
-                    className={`mt-2 h-12 w-full rounded-lg border bg-slate-950 px-3 text-lg font-semibold text-white outline-none focus:border-emerald-500/50 ${
-                      mesaWarning ? "border-amber-500/60" : "border-slate-600"
-                    }`}
-                  />
-                  {mesaWarning ? (
-                    <p className="mt-2 text-sm font-medium text-amber-200" role="alert">
-                      {mesaWarning}
-                    </p>
-                  ) : (openOrdersByTable.get(Number(tableNumber)) || []).length > 0 ? (
-                    <p className="mt-2 text-xs text-amber-200">
-                      La mesa {Number(tableNumber)} tiene una cuenta abierta. Lo que envíes se suma a esa cuenta y cocina recibe solo lo nuevo.
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500">Obligatorio para enviar el pedido a cocina.</p>
-                  )}
-                </>
+                <p className="mt-2 text-xs text-slate-500">Elegí la mesa para comenzar el pedido.</p>
               )}
             </div>
 
@@ -1341,14 +1029,14 @@ export default function WaiterApp({ onLogout }) {
         ) : tab === "mesas" ? (
           <div className="space-y-4">
             <p className="text-xs text-slate-500 lg:text-base">
-              Al tomar el pedido, el QR de esa mesa queda habilitado: si te ocupás, los clientes pueden mandar a cocina lo que se les antoje. Al cobrar, el QR se cierra.
+              Tocá una mesa para ver su cuenta. Desde ahí podés editar productos, agregar pedidos o cobrar. El color indica qué mozo la tomó.
             </p>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-4 lg:gap-4">
               {mesaNumbers.map((n) => {
                 const list = openOrdersByTable.get(n) || [];
                 const occupied = list.length > 0;
                 const selected = selectedMesa === n;
-                const qrOpen = liveTables.includes(n);
+                const waiter = waiterByTable.get(n);
                 return (
                   <button
                     key={n}
@@ -1356,9 +1044,7 @@ export default function WaiterApp({ onLogout }) {
                     onClick={() => setSelectedMesa(selected ? null : n)}
                     className={`rounded-xl border px-2 py-3 text-center lg:rounded-2xl lg:px-4 lg:py-8 ${
                       occupied
-                        ? selected
-                          ? "border-amber-300 bg-amber-500/25 text-amber-50"
-                          : "border-amber-500/40 bg-amber-500/10 text-amber-100"
+                        ? waiter?.color || "border-amber-500/40 bg-amber-500/10 text-amber-100"
                         : selected
                           ? "border-emerald-300 bg-emerald-500/20 text-emerald-50"
                           : "border-slate-700 bg-slate-900/50 text-slate-200"
@@ -1366,7 +1052,9 @@ export default function WaiterApp({ onLogout }) {
                   >
                     <p className="text-lg font-semibold tabular-nums lg:text-4xl">{n}</p>
                     <p className="text-[11px] lg:mt-1 lg:text-base">{occupied ? "Ocupada" : "Disponible"}</p>
-                    {qrOpen ? <p className="text-[10px] text-violet-200 lg:text-sm">QR abierto</p> : null}
+                    {occupied && waiter?.name ? (
+                      <p className="mt-1 truncate text-[10px] font-semibold lg:text-sm">{waiter.name}</p>
+                    ) : null}
                   </button>
                 );
               })}
@@ -1374,34 +1062,16 @@ export default function WaiterApp({ onLogout }) {
             {selectedMesa == null ? null : (openOrdersByTable.get(selectedMesa) || []).length === 0 ? (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-4 py-4">
                 <p className="text-sm text-emerald-100 lg:text-xl">Mesa {selectedMesa} disponible.</p>
-                <p className="mt-1 text-xs text-slate-400">
-                  {liveTables.includes(selectedMesa)
-                    ? "El QR está abierto: pueden pedir desde el celular."
-                    : "El QR está cerrado hasta que tomes el pedido o lo habilites."}
-                </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      setFulfillmentType("mesa");
                       setTableNumber(String(selectedMesa));
                       setTab("order");
                     }}
                     className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 lg:px-6 lg:py-3 lg:text-base"
                   >
                     Tomar pedido
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingQrTable === selectedMesa}
-                    onClick={() => toggleTableQr(selectedMesa, !liveTables.includes(selectedMesa))}
-                    className="rounded-lg border border-violet-400/50 px-4 py-2 text-sm font-semibold text-violet-100 hover:bg-violet-500/10 disabled:opacity-50 lg:px-6 lg:py-3 lg:text-base"
-                  >
-                    {savingQrTable === selectedMesa
-                      ? "Guardando…"
-                      : liveTables.includes(selectedMesa)
-                        ? "Cerrar QR"
-                        : "Habilitar QR"}
                   </button>
                 </div>
               </div>
@@ -1413,20 +1083,29 @@ export default function WaiterApp({ onLogout }) {
                 const rows = mergeOrderItemRows(list);
                 const total = list.reduce((sum, order) => sum + subtotalForOrder(order), 0);
                 const savingThisAccount = list.some((order) => savingOrderId === order.id);
+                const accountEditable = list.every((order) => !paymentIsApproved(order) && normalizeOrderStatus(order) !== "cancelled");
                 return (
                   <article className="rounded-xl border border-amber-500/30 bg-slate-900/60 px-4 py-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <p className="font-semibold text-slate-100 lg:text-2xl">Cuenta · Mesa {selectedMesa}</p>
                       <p className="text-xs text-slate-500">
-                        {liveTables.includes(selectedMesa) ? "QR abierto · " : "QR cerrado · "}
                         {list.length === 1 ? "1 envío a cocina" : `${list.length} envíos a cocina`}
                       </p>
                     </div>
                     <ul className="space-y-1">
                       {rows.map((row) => (
-                        <li key={`${selectedMesa}-${row.name}`} className="text-base text-slate-100">
-                          {row.name}
-                          {row.count > 1 ? ` × ${row.count}` : ""}
+                        <li key={`${selectedMesa}-${row.name}`} className="flex items-center justify-between gap-2 text-base text-slate-100">
+                          <span>{row.name}{row.count > 1 ? ` × ${row.count}` : ""}</span>
+                          {accountEditable ? (
+                            <button
+                              type="button"
+                              disabled={Boolean(savingOrderId)}
+                              onClick={() => removeAccountItem(list, row.name)}
+                              className="shrink-0 rounded-md border border-rose-500/35 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/10 disabled:opacity-50"
+                            >
+                              Quitar 1
+                            </button>
+                          ) : null}
                         </li>
                       ))}
                     </ul>
@@ -1465,20 +1144,7 @@ export default function WaiterApp({ onLogout }) {
                         </button>
                         <button
                           type="button"
-                          disabled={savingQrTable === selectedMesa}
-                          onClick={() => toggleTableQr(selectedMesa, !liveTables.includes(selectedMesa))}
-                          className="rounded-lg border border-violet-400/50 px-4 py-2 text-sm font-semibold text-violet-100 hover:bg-violet-500/10 disabled:opacity-50 lg:px-6 lg:py-3 lg:text-base"
-                        >
-                          {savingQrTable === selectedMesa
-                            ? "Guardando…"
-                            : liveTables.includes(selectedMesa)
-                              ? "Cerrar QR"
-                              : "Habilitar QR"}
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => {
-                            setFulfillmentType("mesa");
                             setTableNumber(String(selectedMesa));
                             setTab("order");
                           }}
@@ -1567,13 +1233,28 @@ export default function WaiterApp({ onLogout }) {
                         {formatOrderStatusLabelEs(order)}
                       </span>
                     </div>
-                    <ul className="mt-3 space-y-0.5 text-sm text-slate-200">
-                      {rows.map((r) => (
-                        <li key={`${order.id}-${r.name}`}>
-                          {r.name}
-                          {r.count > 1 ? ` ×${r.count}` : ""}
+                    <ul className="mt-3 space-y-1 text-sm text-slate-200">
+                      {rows.map((r) => {
+                        const itemIndex = (Array.isArray(order.items) ? order.items : []).findIndex((item) =>
+                          String(typeof item === "string" ? item : item?.name || item?.title || "").trim() === r.name
+                        );
+                        const canEditItems = !paid && !isClosed && itemIndex >= 0;
+                        return (
+                        <li key={`${order.id}-${r.name}`} className="flex items-center justify-between gap-2">
+                          <span>{r.name}{r.count > 1 ? ` ×${r.count}` : ""}</span>
+                          {canEditItems ? (
+                            <button
+                              type="button"
+                              disabled={savingThisOrder}
+                              onClick={() => removeOrderItem(order, itemIndex)}
+                              className="shrink-0 rounded-md border border-rose-500/35 px-2 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/10 disabled:opacity-50"
+                            >
+                              Quitar 1
+                            </button>
+                          ) : null}
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                     {orderObservacionText(order) ? (
                       <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-950/30 px-2 py-1.5 text-sm text-amber-100">
