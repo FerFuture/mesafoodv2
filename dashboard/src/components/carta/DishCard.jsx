@@ -5,7 +5,7 @@ import { dishMarks, displayDishName, formatMenuPrice } from "./cartaFormat";
 function CartaPhoto({ src, alt, className, onFail }) {
   const [ready, setReady] = useState(false);
   return (
-    <span className={`relative block overflow-hidden bg-[var(--surface-2)] ${className}`}>
+    <span className={`relative block overflow-hidden bg-[var(--surface-2)] ${ready ? "carta-photo-frame--ready" : ""} ${className}`}>
       {ready ? null : <span className="carta-photo-wait absolute inset-0" aria-hidden="true" />}
       <img
         src={src}
@@ -29,17 +29,25 @@ export default function DishCard({ item, qty, viewOnly, canAdd, disabled, onOpen
 
   return (
     <article
-      className="carta-card relative overflow-hidden rounded-2xl shadow-[var(--shadow)]"
+      className={`carta-card relative overflow-hidden rounded-2xl shadow-[var(--shadow)] ${showImage ? "carta-card-has-photo" : ""} ${viewOnly ? "carta-card-view-only" : ""}`}
       style={{ animationDelay: `${(index % 8) * 30}ms` }}
     >
       <button
         type="button"
         onClick={() => onOpen(item.id)}
-        className={`flex w-full items-start gap-3 p-3 text-left transition-transform duration-200 active:scale-[0.98] ${
-          showImage ? "lg:flex-col lg:gap-0 lg:p-0" : ""
-        } ${viewOnly ? "" : "pb-[4.25rem] lg:pb-16"}`}
+        className={`carta-product-trigger flex w-full text-left transition-transform duration-200 active:scale-[0.99] ${
+          showImage ? "flex-col items-stretch p-0" : "items-start gap-3 p-3"
+        } ${viewOnly || showImage ? "" : "pb-[4.25rem] lg:pb-16"}`}
       >
-        <div className={`min-w-0 flex-1 ${showImage ? "lg:order-2 lg:px-4 lg:pb-2 lg:pt-3" : ""}`}>
+        {showImage ? (
+          <CartaPhoto
+            src={imageUrl}
+            alt={name}
+            onFail={() => setFailed(true)}
+            className="carta-dish-photo aspect-[16/10] w-full"
+          />
+        ) : null}
+        <div className={`min-w-0 flex-1 ${showImage ? "carta-dish-copy" : ""}`}>
           <h3 className="carta-serif carta-dish-title text-[1.08rem] font-semibold leading-snug text-[var(--text)]">{name}</h3>
           {item.description ? (
             <p className="mt-1 line-clamp-2 text-sm leading-5 text-[var(--muted)]">{item.description}</p>
@@ -58,14 +66,6 @@ export default function DishCard({ item, qty, viewOnly, canAdd, disabled, onOpen
             </ul>
           ) : null}
         </div>
-        {showImage ? (
-          <CartaPhoto
-            src={imageUrl}
-            alt={name}
-            onFail={() => setFailed(true)}
-            className="h-[104px] w-[104px] shrink-0 rounded-[12px] lg:order-1 lg:aspect-[4/3] lg:h-auto lg:w-full lg:rounded-none"
-          />
-        ) : null}
       </button>
       {viewOnly ? null : (
         <div className="absolute bottom-2 left-3 flex items-center gap-1">

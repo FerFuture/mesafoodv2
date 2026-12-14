@@ -1,5 +1,5 @@
 .carta {
-  --bg: #f5efe3;
+  --bg: #f1e5d1;
   --surface: #fffaf1;
   --surface-2: #eee3d0;
   --text: #202c24;
@@ -12,7 +12,11 @@
   --offset: 7.5rem;
   min-height: 100dvh;
   overflow-x: clip;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse at 2% 14%, color-mix(in srgb, #c9684d 28%, transparent), transparent 34%),
+    radial-gradient(ellipse at 96% 39%, color-mix(in srgb, #668c68 26%, transparent), transparent 36%),
+    linear-gradient(155deg, var(--bg), color-mix(in srgb, var(--bg) 78%, #e6bd79) 48%, var(--bg));
   color: var(--text);
   font-family: "DM Sans", Inter, system-ui, sans-serif;
   color-scheme: light;
@@ -20,7 +24,7 @@
 }
 
 .carta[data-theme="light"] {
-  --bg: #f5efe3;
+  --bg: #f1e5d1;
   --surface: #fffaf1;
   --surface-2: #eee3d0;
   --text: #202c24;
@@ -42,6 +46,10 @@
   --accent-ink: #20180d;
   --green: #84a98b;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  background-image:
+    radial-gradient(ellipse at 2% 14%, rgba(173, 91, 55, 0.17), transparent 32%),
+    radial-gradient(ellipse at 96% 39%, rgba(90, 133, 93, 0.16), transparent 35%),
+    linear-gradient(155deg, var(--bg), #18221c 48%, var(--bg));
   color-scheme: dark;
 }
 
@@ -130,7 +138,12 @@
 .carta-section-rule { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 50%, transparent), transparent); }
 .carta-search { border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 4%, transparent); }
 .carta-search:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
-.carta-content { padding-bottom: 1.5rem; }
+.carta-content {
+  padding-bottom: 1.5rem;
+  background-image:
+    radial-gradient(ellipse at 0% 10%, rgba(201, 104, 77, 0.1), transparent 42%),
+    radial-gradient(ellipse at 100% 42%, rgba(102, 140, 104, 0.12), transparent 44%);
+}
 
 .carta-section {
   scroll-margin-top: var(--offset);
@@ -155,6 +168,12 @@
     linear-gradient(160deg, var(--surface-2), var(--surface));
   filter: blur(10px);
   transform: scale(1.12);
+  animation: carta-photo-shimmer 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes carta-photo-shimmer {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
 
 @keyframes carta-in {
@@ -175,10 +194,21 @@
   transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
 }
 
+.carta-dish-copy { padding: 0.95rem 1rem 1.1rem; }
+.carta-card-has-photo:not(.carta-card-view-only) .carta-dish-copy { padding-bottom: 4.35rem; }
+.carta-dish-photo { position: relative; isolation: isolate; background: var(--surface-2); }
+.carta-dish-photo::after { position: absolute; inset: 25% 0 0; z-index: 1; background: linear-gradient(180deg, transparent 30%, rgba(22, 30, 23, 0.28)); content: ""; pointer-events: none; }
+.carta-dish-photo img { filter: saturate(1.08) contrast(1.035); transition: transform 650ms cubic-bezier(0.2, 0.7, 0.2, 1), filter 350ms ease; }
+.carta-photo-frame--ready img { animation: carta-image-reveal 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes carta-image-reveal { from { opacity: 0.65; transform: scale(1.065); } to { opacity: 1; transform: scale(1); } }
+.carta-card:hover .carta-dish-photo img,
+.carta-card:focus-within .carta-dish-photo img { transform: scale(1.055); filter: saturate(1.15) contrast(1.04); }
+
 .carta-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 28%, transparent); box-shadow: 0 16px 34px color-mix(in srgb, var(--text) 10%, transparent); }
 .carta-card-price { font-size: 1.07rem; font-weight: 700; letter-spacing: -0.02em; }
 .carta-dish-title { letter-spacing: -0.018em; }
 .carta-card::before { position: absolute; top: 0; left: 1rem; width: 2rem; height: 3px; border-radius: 0 0 999px 999px; background: linear-gradient(90deg, #b74631 0 33%, #dfb650 33% 66%, #4f8661 66%); content: ""; opacity: 0.8; }
+.carta-card-has-photo::before { display: none; }
 .carta-footer { border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
 
 @media (max-width: 640px) {
@@ -205,7 +235,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .carta-card,
-  .carta-sheet {
+  .carta-sheet,
+  .carta-photo-wait,
+  .carta-photo-frame--ready img {
     animation: none;
   }
+  .carta-dish-photo img { transition: none; }
 }
